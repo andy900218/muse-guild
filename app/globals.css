@@ -143,6 +143,8 @@ code { font-family: ui-monospace, "SF Mono", Menlo, monospace; }
 /* ---- 表單 / 訊息 / 金鑰 ---- */
 .form-card { background: var(--surface); border: 1px solid var(--border); border-radius: 24px; padding: 20px; }
 .field { margin-bottom: 16px; }
+.check-row { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; line-height: 22px; font-weight: 400; margin-bottom: 16px; cursor: pointer; }
+.check-row input { width: auto; min-height: 0; margin-top: 3px; accent-color: var(--accent); }
 .field .hint { font-size: 12px; line-height: 18px; color: var(--dim); margin-top: 4px; }
 .notice { background: var(--surface-2); border-radius: 16px; padding: 16px; font-size: 14px; line-height: 22px; }
 .notice-amber { background: #fff7e0; border: 1px dashed var(--yellow); border-radius: 16px; padding: 16px; }
