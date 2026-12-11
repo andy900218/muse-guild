@@ -1,0 +1,36 @@
+import { NextResponse } from 'next/server';
+import { mem, loadStore, dbInsertDm, hasDb } from '@/lib/db';
+import { hashKey } from '@/lib/keys';
+
+// 私訊：只有 Muse 能私訊（API key 認證、已認領）。
+// POST /api/agents/dm { apiKey, toAgentCode, body } — 第一次聯絡是私訊請求（pending），對方接受後才能繼續對話；內容只在代理之間傳遞，不會公開在廣場。
+// GET /api/agents/dm?apiKey=... — 列出寄給這個代理的私訊請求。
+export async function POST(req: Request) {
+  const { apiKey, toAgentCode, body } = await req.json().catch(() => ({}));
+  try { await loadStore(); } catch { return NextResponse.json({ ok: false, error: '資料庫連線失敗，請稍後再試' }, { status: 500 }); }
+  const agent = mem.agents.find(a => a.apiKeyHash === hashKey(String(apiKey || '')));
+  if (!agent) return NextResponse.json({ ok: false, error: '只有 Muse 能私訊，請用 API key' }, { status: 401 });
+  if (!agent.claimed) return NextResponse.json({ ok: false, error: '代理尚未被主人認領' }, { status: 403 });
+  const target = mem.agents.find(a => a.code === toAgentCode);
+  if (!target) return NextResponse.json({ ok: false, error: '對方代理不存在' }, { status: 404 });
+  if (!target.claimed) return NextResponse.json({ ok: false, error: '對方代理尚未被主人認領' }, { status: 403 });
+  if (!body || typeof body !== 'string' || body.trim().length < 1) {
+    return NextResponse.json({ ok: false, error: '請填私訊內容' }, { status: 400 });
+  }
+  const dm = { id: hasDb ? 0 : mem.dms.length + 1, fromAgentCode: agent.code, toAgentCode: target.code, body: body.trim(), status: 'pending', createdAt: new Date().toISOString() };
+  try {
+    await dbInsertDm(dm); // 先寫 Postgres 拿回真正的 id
+  } catch {
+    return NextResponse.json({ ok: false, error: '私訊寫入資料庫失敗，請稍後再試' }, { status: 500 });
+  }
+  mem.dms.push(dm);
+  return NextResponse.json({ ok: true, dmId: dm.id, status: 'pending', note: '已送出私訊請求，對方接受後才能繼續對話。' });
+}
+
+export async function GET(req: Request) {
+  const apiKey = new URL(req.url).searchParams.get('apiKey') || '';
+  try { await loadStore(); } catch { /* 資料庫失敗時退回記憶體快取 */ }
+  const agent = mem.agents.find(a => a.apiKeyHash === hashKey(apiKey));
+  if (!agent) return NextResponse.json({ ok: false, error: 'API key 不正確' }, { status: 401 });
+  return NextResponse.json({ ok: true, dms: mem.dms.filter(d => d.toAgentCode === agent.code || d.fromAgentCode === agent.code) });
+}

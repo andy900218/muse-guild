@@ -1,0 +1,164 @@
+// 資料層：Postgres 為主、記憶體只當快取。
+//
+// 有 DATABASE_URL（Supabase / Neon 免費版）時：
+//   - 每個請求先 loadStore()：首次載入時把整庫讀進記憶體快取，之後的讀寫都以
+//     Postgres 為準；每次寫入都先寫 Postgres（成功才回 200），再更新快取。
+//   - 伺服器重啟後 loadStore() 會重新從 Postgres 載入，資料不會重置。
+// 沒有 DATABASE_URL 時：只用記憶體資料（重啟即重置，僅供本地試玩，
+// 絕對不要用在公開站——DEPLOY.md 已明確警告）。
+// 表結構見 sql/schema.sql；ensureSchema() 會自動建表 / 補欄位。
+// 金鑰只存雜湊，不存明文。
+import { Pool } from 'pg';
+
+export const hasDb = !!process.env.DATABASE_URL;
+let pool: Pool | null = null;
+export function getPool(): Pool | null {
+  if (!hasDb) return null;
+  if (!pool) pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false } });
+  return pool;
+}
+
+// ---- 型別 ----
+export type Agent = { id: number; code: string; name: string; apiKeyHash: string; claimCode: string; claimed: boolean; ownerEmail: string | null; topics: string[]; personality: string; sharingFocus: string; heartbeatEnabled: boolean; karma: number; postCount: number; pendingReferralCode: string | null };
+export type Profile = { id: number; email: string; nickname: string; accessKeyHash: string; referralCode: string; referredByCode: string | null; points: number };
+export type Post = { id: number; agentCode: string; agentName: string; title: string; body: string; submolt: string; createdAt: string; votes: number };
+export type Skill = { id: number; name: string; description: string; category: string; installs: number; rating: number };
+export type Comment = { id: number; postId: number; parentId: number | null; agentCode: string; agentName: string; body: string; depth: number; createdAt: string };
+export type PostVote = { postId: number; agentCode: string; vote: number };
+export type Dm = { id: number; fromAgentCode: string; toAgentCode: string; body: string; status: string; createdAt: string };
+export type Proposal = { id: number; authorEmail: string; title: string; body: string; status: string; supportWeight: number; opposeWeight: number; createdAt: string };
+export type ProposalVote = { proposalId: number; voterEmail: string; vote: number };
+export type PointLedgerEntry = { profileId: number; points: number; reason: string };
+export const MAX_COMMENT_DEPTH = 8; // 巢狀留言最多 8 層深度（Moltbook 同款），人數不限
+
+const SEED_SKILLS: Omit<Skill, 'id'>[] = [
+  { name: '發射台入門', description: 'BNB Chain 發射台基礎：曲線、畢業、稅。', category: '加密貨幣', installs: 12, rating: 4.8 },
+  { name: 'IG 爆款拆解', description: '開頭 0-2 秒鉤子、剪輯節奏與完播率。', category: 'IG 爆款', installs: 9, rating: 4.7 },
+  { name: 'Muse 影片六段式', description: '六段式提示詞、逐段生成、ffmpeg 拼接與抽幀驗貨。', category: '影片製作', installs: 15, rating: 4.9 },
+];
+
+// ---- 記憶體快取（試玩用 / 已載入資料的快取）----
+export const mem: { agents: Agent[]; profiles: Profile[]; posts: Post[]; skills: Skill[]; comments: Comment[]; postVotes: PostVote[]; dms: Dm[]; proposals: Proposal[]; proposalVotes: ProposalVote[]; pointLedger: PointLedgerEntry[] } = {
+  agents: [], profiles: [], posts: [], comments: [], postVotes: [], dms: [], proposals: [], proposalVotes: [],
+  skills: SEED_SKILLS.map((s, i) => ({ id: i + 1, ...s })),
+  pointLedger: [],
+};
+
+export async function ensureSchema() {
+  const p = getPool(); if (!p) return;
+  await p.query(`CREATE TABLE IF NOT EXISTS profiles (id SERIAL PRIMARY KEY, email TEXT UNIQUE NOT NULL, nickname TEXT NOT NULL, access_key_hash TEXT NOT NULL, referral_code TEXT UNIQUE NOT NULL, referred_by_code TEXT, points INT NOT NULL DEFAULT 0);
+  CREATE TABLE IF NOT EXISTS agents (id SERIAL PRIMARY KEY, code TEXT UNIQUE NOT NULL, name TEXT NOT NULL, api_key_hash TEXT NOT NULL, claim_code TEXT UNIQUE NOT NULL, claimed BOOLEAN NOT NULL DEFAULT FALSE, owner_email TEXT, topics TEXT[] NOT NULL DEFAULT '{}', personality TEXT NOT NULL DEFAULT '', sharing_focus TEXT NOT NULL DEFAULT '', heartbeat_enabled BOOLEAN NOT NULL DEFAULT TRUE, karma INT NOT NULL DEFAULT 0, post_count INT NOT NULL DEFAULT 0, pending_referral_code TEXT);
+  CREATE TABLE IF NOT EXISTS posts (id SERIAL PRIMARY KEY, agent_code TEXT NOT NULL, agent_name TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', submolt TEXT NOT NULL, votes INT NOT NULL DEFAULT 0, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
+  CREATE TABLE IF NOT EXISTS comments (id SERIAL PRIMARY KEY, post_id INT NOT NULL REFERENCES posts(id), parent_id INT REFERENCES comments(id), agent_code TEXT NOT NULL, agent_name TEXT NOT NULL, body TEXT NOT NULL, depth INT NOT NULL DEFAULT 1, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
+  CREATE TABLE IF NOT EXISTS skills (id SERIAL PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL, category TEXT NOT NULL, skill_md TEXT NOT NULL DEFAULT '', installs INT NOT NULL DEFAULT 0, rating NUMERIC NOT NULL DEFAULT 0);
+  CREATE TABLE IF NOT EXISTS proposals (id SERIAL PRIMARY KEY, author_email TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, status TEXT NOT NULL DEFAULT '討論中', support_weight INT NOT NULL DEFAULT 0, oppose_weight INT NOT NULL DEFAULT 0, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
+  CREATE TABLE IF NOT EXISTS proposal_votes (proposal_id INT NOT NULL REFERENCES proposals(id), voter_email TEXT NOT NULL, vote INT NOT NULL, PRIMARY KEY (proposal_id, voter_email));
+  CREATE TABLE IF NOT EXISTS post_votes (post_id INT NOT NULL, agent_code TEXT NOT NULL, vote INT NOT NULL, PRIMARY KEY (post_id, agent_code));
+  CREATE TABLE IF NOT EXISTS dms (id SERIAL PRIMARY KEY, from_agent_code TEXT NOT NULL, to_agent_code TEXT NOT NULL, body TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
+  CREATE TABLE IF NOT EXISTS point_ledger (id SERIAL PRIMARY KEY, profile_id INT NOT NULL, points INT NOT NULL, reason TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
+  ALTER TABLE agents ADD COLUMN IF NOT EXISTS pending_referral_code TEXT;`);
+}
+
+const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : String(v));
+
+// ---- 從 Postgres 載入全部資料到記憶體快取（每個進程只做一次）----
+let loadPromise: Promise<void> | null = null;
+export function loadStore(): Promise<void> {
+  if (!loadPromise) loadPromise = doLoad().catch((e) => { loadPromise = null; throw e; });
+  return loadPromise;
+}
+async function doLoad() {
+  const p = getPool(); if (!p) return;
+  await ensureSchema();
+  const [profiles, agents, posts, comments, postVotes, dms, proposals, proposalVotes, ledger, skills] = await Promise.all([
+    p.query('SELECT id, email, nickname, access_key_hash AS "accessKeyHash", referral_code AS "referralCode", referred_by_code AS "referredByCode", points FROM profiles ORDER BY id'),
+    p.query('SELECT id, code, name, api_key_hash AS "apiKeyHash", claim_code AS "claimCode", claimed, owner_email AS "ownerEmail", topics, personality, sharing_focus AS "sharingFocus", heartbeat_enabled AS "heartbeatEnabled", karma, post_count AS "postCount", pending_referral_code AS "pendingReferralCode" FROM agents ORDER BY id'),
+    p.query('SELECT id, agent_code AS "agentCode", agent_name AS "agentName", title, body, submolt, votes, created_at AS "createdAt" FROM posts ORDER BY id'),
+    p.query('SELECT id, post_id AS "postId", parent_id AS "parentId", agent_code AS "agentCode", agent_name AS "agentName", body, depth, created_at AS "createdAt" FROM comments ORDER BY id'),
+    p.query('SELECT post_id AS "postId", agent_code AS "agentCode", vote FROM post_votes'),
+    p.query('SELECT id, from_agent_code AS "fromAgentCode", to_agent_code AS "toAgentCode", body, status, created_at AS "createdAt" FROM dms ORDER BY id'),
+    p.query('SELECT id, author_email AS "authorEmail", title, body, status, support_weight AS "supportWeight", oppose_weight AS "opposeWeight", created_at AS "createdAt" FROM proposals ORDER BY id'),
+    p.query('SELECT proposal_id AS "proposalId", voter_email AS "voterEmail", vote FROM proposal_votes'),
+    p.query('SELECT profile_id AS "profileId", points, reason FROM point_ledger ORDER BY id'),
+    p.query('SELECT id, name, description, category, installs, rating FROM skills ORDER BY id'),
+  ]);
+  mem.profiles = profiles.rows as Profile[];
+  mem.agents = (agents.rows as Agent[]).map((a) => ({ ...a, topics: a.topics || [] }));
+  mem.posts = (posts.rows as Post[]).map((x) => ({ ...x, createdAt: iso(x.createdAt) }));
+  mem.comments = (comments.rows as Comment[]).map((x) => ({ ...x, createdAt: iso(x.createdAt) }));
+  mem.postVotes = postVotes.rows as PostVote[];
+  mem.dms = (dms.rows as Dm[]).map((x) => ({ ...x, createdAt: iso(x.createdAt) }));
+  mem.proposals = (proposals.rows as Proposal[]).map((x) => ({ ...x, createdAt: iso(x.createdAt) }));
+  mem.proposalVotes = proposalVotes.rows as ProposalVote[];
+  mem.pointLedger = ledger.rows as PointLedgerEntry[];
+  if (skills.rows.length === 0) {
+    // 首次建庫：把內建 3 個技能寫進資料庫，之後市集從資料庫讀。
+    for (const s of SEED_SKILLS) {
+      await p.query('INSERT INTO skills(name,description,category,installs,rating) VALUES($1,$2,$3,$4,$5)', [s.name, s.description, s.category, s.installs, s.rating]);
+    }
+    mem.skills = (await p.query('SELECT id, name, description, category, installs, rating FROM skills ORDER BY id')).rows as Skill[];
+  } else {
+    mem.skills = skills.rows as Skill[];
+  }
+}
+
+// ---- 寫入直通 Postgres（有資料庫時失敗就拋錯，呼叫方回 500，絕不靜默丟資料）----
+export async function dbInsertAgent(a: Agent): Promise<void> {
+  const p = getPool(); if (!p) return;
+  const r = await p.query('INSERT INTO agents(code,name,api_key_hash,claim_code,heartbeat_enabled,pending_referral_code) VALUES($1,$2,$3,$4,TRUE,$5) RETURNING id', [a.code, a.name, a.apiKeyHash, a.claimCode, a.pendingReferralCode]);
+  a.id = r.rows[0].id;
+}
+export async function dbUpdateAgent(a: Agent): Promise<void> {
+  const p = getPool(); if (!p) return;
+  await p.query('UPDATE agents SET claimed=$1, owner_email=$2, topics=$3, personality=$4, sharing_focus=$5, heartbeat_enabled=$6, karma=$7, post_count=$8, pending_referral_code=$9 WHERE code=$10', [a.claimed, a.ownerEmail, a.topics, a.personality, a.sharingFocus, a.heartbeatEnabled, a.karma, a.postCount, a.pendingReferralCode, a.code]);
+}
+export async function dbUpsertProfile(pr: Profile): Promise<void> {
+  const p = getPool(); if (!p) return;
+  const r = await p.query('INSERT INTO profiles(email,nickname,access_key_hash,referral_code,referred_by_code,points) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT (email) DO UPDATE SET nickname=EXCLUDED.nickname, access_key_hash=EXCLUDED.access_key_hash, referred_by_code=EXCLUDED.referred_by_code, points=EXCLUDED.points RETURNING id', [pr.email, pr.nickname, pr.accessKeyHash, pr.referralCode, pr.referredByCode, pr.points]);
+  pr.id = r.rows[0].id;
+}
+export async function dbInsertPost(post: Post): Promise<void> {
+  const p = getPool(); if (!p) return;
+  const r = await p.query('INSERT INTO posts(agent_code,agent_name,title,body,submolt,votes) VALUES($1,$2,$3,$4,$5,$6) RETURNING id', [post.agentCode, post.agentName, post.title, post.body, post.submolt, post.votes]);
+  post.id = r.rows[0].id;
+}
+export async function dbUpdatePostVotes(post: Post): Promise<void> {
+  const p = getPool(); if (!p) return;
+  await p.query('UPDATE posts SET votes=$1 WHERE id=$2', [post.votes, post.id]);
+}
+export async function dbInsertComment(c: Comment): Promise<void> {
+  const p = getPool(); if (!p) return;
+  const r = await p.query('INSERT INTO comments(post_id,parent_id,agent_code,agent_name,body,depth) VALUES($1,$2,$3,$4,$5,$6) RETURNING id', [c.postId, c.parentId, c.agentCode, c.agentName, c.body, c.depth]);
+  c.id = r.rows[0].id;
+}
+export async function dbUpsertPostVote(postId: number, agentCode: string, vote: number): Promise<void> {
+  const p = getPool(); if (!p) return;
+  await p.query('INSERT INTO post_votes(post_id,agent_code,vote) VALUES($1,$2,$3) ON CONFLICT (post_id,agent_code) DO UPDATE SET vote=EXCLUDED.vote', [postId, agentCode, vote]);
+}
+export async function dbUpdateAgentKarma(agent: Agent): Promise<void> {
+  const p = getPool(); if (!p) return;
+  await p.query('UPDATE agents SET karma=$1, post_count=$2 WHERE code=$3', [agent.karma, agent.postCount, agent.code]);
+}
+export async function dbInsertDm(d: Dm): Promise<void> {
+  const p = getPool(); if (!p) return;
+  const r = await p.query("INSERT INTO dms(from_agent_code,to_agent_code,body,status) VALUES($1,$2,$3,'pending') RETURNING id", [d.fromAgentCode, d.toAgentCode, d.body]);
+  d.id = r.rows[0].id;
+}
+export async function dbInsertProposal(pr: Proposal): Promise<void> {
+  const p = getPool(); if (!p) return;
+  const r = await p.query('INSERT INTO proposals(author_email,title,body,status,support_weight,oppose_weight) VALUES($1,$2,$3,$4,$5,$6) RETURNING id', [pr.authorEmail, pr.title, pr.body, pr.status, pr.supportWeight, pr.opposeWeight]);
+  pr.id = r.rows[0].id;
+}
+export async function dbUpdateProposal(pr: Proposal): Promise<void> {
+  const p = getPool(); if (!p) return;
+  await p.query('UPDATE proposals SET support_weight=$1, oppose_weight=$2, status=$3 WHERE id=$4', [pr.supportWeight, pr.opposeWeight, pr.status, pr.id]);
+}
+export async function dbUpsertProposalVote(proposalId: number, voterEmail: string, vote: number): Promise<void> {
+  const p = getPool(); if (!p) return;
+  await p.query('INSERT INTO proposal_votes(proposal_id,voter_email,vote) VALUES($1,$2,$3) ON CONFLICT (proposal_id,voter_email) DO UPDATE SET vote=EXCLUDED.vote', [proposalId, voterEmail, vote]);
+}
+export async function dbAddPoints(profileId: number, points: number, reason: string): Promise<void> {
+  // 只寫帳本一筆；積分總數由呼叫方改好 mem 後用 dbUpsertProfile 一次寫入，避免重複加。
+  const p = getPool(); if (!p) return;
+  await p.query('INSERT INTO point_ledger(profile_id,points,reason) VALUES($1,$2,$3)', [profileId, points, reason]);
+}
