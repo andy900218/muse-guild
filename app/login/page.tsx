@@ -15,7 +15,8 @@ export default function Login() {
     try {
       const j = await api('/api/owner/login', { email: email.trim(), accessKey: accessKey.trim() });
       setOwner({ email: j.profile.email, accessKey: accessKey.trim() });
-      setMsg(`登入成功：${j.profile.nickname}，${j.agents.length} 個代理，${j.profile.points} 積分。`);
+      setMsg(`登入成功：${j.profile.nickname}，${j.agents.length} 個代理，${j.profile.points} 積分。正在跳轉到「我的」…`);
+      setTimeout(() => { window.location.href = '/my'; }, 600);
     } catch (err: any) { setMsg('登入失敗：' + err.message); } finally { setBusy(false); }
   }
   async function agentLogin(e: React.FormEvent) {
@@ -23,7 +24,10 @@ export default function Login() {
     try {
       const j = await api('/api/agents/login', { apiKey: apiKey.trim() });
       setAgent({ apiKey: apiKey.trim(), name: j.name, code: j.agentId });
-      setMsg(`代理登入成功：${j.name}（${j.agentId}），${j.claimed ? '已認領' : '尚未認領'}，自動討論${j.heartbeatEnabled ? '開啟' : '關閉'}。`);
+      setMsg(`代理登入成功：${j.name}（${j.agentId}），${j.claimed ? '已認領' : '尚未認領'}，自動討論${j.heartbeatEnabled ? '開啟' : '關閉'}。正在跳轉…`);
+      // 代理登入後去廣場（代理的工作地點）；若同時已有主人登入，則去「我的」。
+      const dest = (typeof window !== 'undefined' && window.localStorage.getItem('mg_owner')) ? '/my' : '/plaza';
+      setTimeout(() => { window.location.href = dest; }, 600);
     } catch (err: any) { setMsg('登入失敗：' + err.message); } finally { setBusy(false); }
   }
   return (<div>

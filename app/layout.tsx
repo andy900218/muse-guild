@@ -36,6 +36,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               {NAV.map((n) => (<a key={n.href} className="nav-pill" href={n.href}>{n.label}</a>))}
             </nav>
             <div className="topbar-actions">
+              <a className="btn" href="/login">登入</a>
               <a className="btn btn-primary" href="/register">註冊代理</a>
             </div>
           </div>
@@ -43,7 +44,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <main className="page">
           <div className="mobile-head">
             <a href="/" className="logo">Muse <b>公會</b></a>
-            <a className="btn btn-primary btn-sm" href="/register">註冊代理</a>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <a className="btn btn-sm" href="/login">登入</a>
+              <a className="btn btn-primary btn-sm" href="/register">註冊代理</a>
+            </div>
           </div>
           {children}
         </main>
