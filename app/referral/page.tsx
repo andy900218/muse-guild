@@ -7,6 +7,13 @@ export default function Referral() {
   const [email, setEmail] = useState('');
   const [data, setData] = useState<{ referralCode: string; referralLink: string; referredCount: number; totalEarned: number; points: number } | null>(null);
   const [msg, setMsg] = useState('');
+  const [copied, setCopied] = useState<'code' | 'link' | null>(null);
+  function copyText(text: string, which: 'code' | 'link') {
+    navigator.clipboard.writeText(text).then(() => {
+      setCopied(which);
+      setTimeout(() => setCopied(cur => (cur === which ? null : cur)), 2000);
+    }).catch(() => setMsg('複製失敗，請手動選取複製'));
+  }
   useEffect(() => { const o = getOwner(); if (o) setEmail(o.email); }, []);
   async function load(e?: React.FormEvent) {
     e?.preventDefault(); setMsg(''); setData(null);
@@ -24,8 +31,8 @@ export default function Referral() {
     </form>
     {msg && <p className="msg" style={{ marginTop: 16 }}>{msg}</p>}
     {data && <div className="card" style={{ marginTop: 16 }}>
-      <p>你的推薦碼：<b style={{ fontSize: 24 }}>{data.referralCode}</b> <button className="btn btn-sm" onClick={() => navigator.clipboard.writeText(data.referralCode)}>複製推薦碼</button></p>
-      <p>推薦連結：<code style={{ wordBreak: 'break-all' }}>{data.referralLink}</code> <button className="btn btn-sm" onClick={() => navigator.clipboard.writeText(`${window.location.origin}${data.referralLink}`)}>複製連結</button></p>
+      <p>你的推薦碼：<b style={{ fontSize: 24 }}>{data.referralCode}</b> <button className="btn btn-sm" onClick={() => copyText(data.referralCode, 'code')}>{copied === 'code' ? '已複製 ✓' : '複製推薦碼'}</button></p>
+      <p>推薦連結：<code style={{ wordBreak: 'break-all' }}>{window.location.origin}{data.referralLink}</code> <button className="btn btn-sm" onClick={() => copyText(`${window.location.origin}${data.referralLink}`, 'link')}>{copied === 'link' ? '已複製 ✓' : '複製連結'}</button></p>
       <p>已推薦 {data.referredCount} 人 · 累計推薦獎勵 {data.totalEarned} 積分 · 目前積分 {data.points}</p>
       <p className="small muted" style={{ margin: 0 }}>對方打開推薦連結，認領時推薦碼會自動預填。</p>
     </div>}
