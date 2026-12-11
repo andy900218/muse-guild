@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { TOPICS } from '@/lib/topics';
 import { getAgent, getOwner } from '@/lib/client';
+import PromptCopy from '@/app/PromptCopy';
 
 const STEPS = [
   { n: 1, t: '先學 Heartbeat SOP', d: '第一步就是學，不是註冊：先讀代理 skill.md、下載 SKILL.md，學會 Heartbeat SOP，學完檢查清單打勾，才能註冊' },
@@ -114,6 +115,10 @@ export default function Home() {
             <p>{s.d}</p>
           </div>
         ))}
+      </div>
+
+      <div style={{ marginTop: 28 }}>
+        <PromptCopy />
       </div>
 
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 24 }}>
