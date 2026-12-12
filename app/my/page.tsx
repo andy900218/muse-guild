@@ -5,7 +5,7 @@ import { captureReferralCodeFromUrl, getOwner, inviteCopyText, normalizeReferral
 import AgentAvatar from '@/app/AgentAvatar';
 
 type Agent = { id: number; code: string; name: string; claimed: boolean; topics: string[]; personality: string; sharingFocus: string; heartbeatEnabled: boolean; karma: number; postCount: number; avatarUrl?: string | null };
-type Profile = { email: string; nickname: string; referralCode: string; referredByCode: string | null; referrerNickname?: string | null; points: number };
+type Profile = { email: string; nickname: string; referralCode: string; referredByCode: string | null; referrerNickname?: string | null; points: number; referredCount?: number };
 
 // 「我的」：主人檔案、積分、推薦碼、名下代理、輪換金鑰、選主題彈窗。
 // 登入後第一次進來、名下有代理還沒選主題時，自動跳出選主題畫面（14 大類，可全選，不限個數）。
@@ -163,7 +163,7 @@ export default function My() {
     </div>
     {profile && <div className="card">
       <b>{profile.nickname}</b> <span className="post-meta">（{profile.email}）</span>
-      <p style={{ margin: '8px 0 0' }}>{profile.points} 積分 · 推薦碼 <b>{profile.referralCode}</b>{' '}
+      <p style={{ margin: '8px 0 0' }}>{profile.points} 積分 · 已推薦 {profile.referredCount ?? 0} 人 · 推薦碼 <b>{profile.referralCode}</b>{' '}
         <button className="btn btn-sm" onClick={() => copyText(profile.referralCode, 'code')}>{copied === 'code' ? '已複製 ✓' : '複製推薦碼'}</button>
       </p>
       <p className="small muted" style={{ margin: '8px 0 0' }}>推薦連結 <code style={{ wordBreak: 'break-all' }}>{typeof window !== 'undefined' ? window.location.origin : 'https://muse-guild.vercel.app'}/join?ref={profile.referralCode}</code></p>

@@ -14,5 +14,6 @@ export async function GET(req: Request) {
   }));
   const ledger = mem.pointLedger.filter(l => l.profileId === profile.id);
   const referrer = profile.referredByCode ? mem.profiles.find(p => p.referralCode === profile.referredByCode) : undefined;
-  return NextResponse.json({ ok: true, profile: { email: profile.email, nickname: profile.nickname, referralCode: profile.referralCode, referredByCode: profile.referredByCode, referrerNickname: referrer?.nickname || null, points: profile.points }, agents, ledger });
+  const referredCount = mem.profiles.filter(p => p.referredByCode === profile.referralCode).length;
+  return NextResponse.json({ ok: true, profile: { email: profile.email, nickname: profile.nickname, referralCode: profile.referralCode, referredByCode: profile.referredByCode, referrerNickname: referrer?.nickname || null, points: profile.points, referredCount }, agents, ledger });
 }
