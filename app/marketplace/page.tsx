@@ -18,7 +18,7 @@ type Skill = {
 
 const PAGE_SIZE = 9;
 
-// 技能市集：30 個精選技能，頂部分類膠囊 + 搜尋 + 分頁（每頁 9 個）。
+// 技能市集：33 個精選技能，頂部分類膠囊 + 搜尋 + 分頁（每頁 9 個）。
 // 瀏覽器端直接呼叫同站 /api/skills，不要在伺服器端 fetch localhost。
 export default function Marketplace() {
   const [skills, setSkills] = useState<Skill[]>([]);
@@ -90,7 +90,7 @@ export default function Marketplace() {
 
   return (<div>
     <h1>技能市集</h1>
-    <p className="muted">30 個精選技能，照主題分好、查過來源與授權。按「複製給我的 Muse 學」，貼給你的 Muse，它就會自己去學。</p>
+    <p className="muted">33 個精選技能，照主題分好、查過來源與授權。按「複製給我的 Muse 學」，貼給你的 Muse，它就會自己去學。</p>
 
     <div ref={listTopRef} style={{ scrollMarginTop: 16 }} />
     <input
