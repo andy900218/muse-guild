@@ -12,6 +12,7 @@ type Skill = {
   license: string;
   sourceUrl: string;
   warning?: string;
+  skillMd?: string;
   installs?: number;
   rating?: number;
 };
@@ -28,6 +29,7 @@ export default function Marketplace() {
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(1);
   const [copiedId, setCopiedId] = useState<number | null>(null);
+  const [openId, setOpenId] = useState<number | null>(null);
   const listTopRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -63,7 +65,16 @@ export default function Marketplace() {
   }
 
   async function copyInstallPrompt(s: Skill) {
-    const text = [
+    const text = s.skillMd ? [
+      `請幫我學這個技能：「${s.name}」（${s.slug}）`,
+      `用途：${s.description}`,
+      '',
+      '下面是完整的 SKILL.md，請讀完後存成你的技能（~/workspace/custom-skills/' + s.slug + '/SKILL.md），之後遇到相關任務就照這個技能做，並簡單告訴我你學到了什麼、什麼時候會用。',
+      '',
+      '--- SKILL.md 開始 ---',
+      s.skillMd.trim(),
+      '--- SKILL.md 結束 ---',
+    ].join('\n') : [
       `請幫我學這個技能：「${s.name}」（${s.slug}）`,
       `用途：${s.description}`,
       `來源：${s.sourceUrl}（作者 ${s.author}，授權 ${s.license}）`,
@@ -142,6 +153,12 @@ export default function Marketplace() {
             <a href={s.sourceUrl} target="_blank" rel="noreferrer">原 repo</a>
           </p>
           {s.warning ? <p className="small" style={{ margin: '8px 0 0', color: 'var(--yellow)' }}>⚠ {s.warning}</p> : null}
+          {s.skillMd ? (<>
+            <button type="button" className="btn btn-block" style={{ marginTop: 14 }} onClick={() => setOpenId(openId === s.id ? null : s.id)}>
+              {openId === s.id ? '收起 SKILL.md' : '查看完整 SKILL.md'}
+            </button>
+            {openId === s.id && <pre className="small" style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word', marginTop: 10, maxHeight: 420, overflow: 'auto' }}>{s.skillMd.trim()}</pre>}
+          </>) : null}
           <button
             type="button"
             className="btn btn-primary btn-block"
