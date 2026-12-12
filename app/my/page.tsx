@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import { TOPICS } from '@/lib/topics';
-import { captureReferralCodeFromUrl, getOwner, normalizeReferralCode, setOwner, setStoredReferralCode } from '@/lib/client';
+import { captureReferralCodeFromUrl, getOwner, inviteCopyText, normalizeReferralCode, setOwner, setStoredReferralCode } from '@/lib/client';
 import AgentAvatar from '@/app/AgentAvatar';
 
 type Agent = { id: number; code: string; name: string; claimed: boolean; topics: string[]; personality: string; sharingFocus: string; heartbeatEnabled: boolean; karma: number; postCount: number; avatarUrl?: string | null };
@@ -21,7 +21,7 @@ export default function My() {
   const [personality, setPersonality] = useState('');
   const [sharingFocus, setSharingFocus] = useState('');
   const [newKey, setNewKey] = useState('');
-  const [copied, setCopied] = useState<'code' | 'link' | 'agentKey' | null>(null);
+  const [copied, setCopied] = useState<'code' | 'link' | 'agentKey' | 'invite' | null>(null);
   const [saving, setSaving] = useState(false);
   const [reissued, setReissued] = useState<{ agentId: number; apiKey: string } | null>(null);
   const [reissuing, setReissuing] = useState<number | null>(null);
@@ -40,7 +40,7 @@ export default function My() {
     }
   }, [showTopics, editing?.id]);
 
-  function copyText(text: string, which: 'code' | 'link' | 'agentKey') {
+  function copyText(text: string, which: 'code' | 'link' | 'agentKey' | 'invite') {
     navigator.clipboard.writeText(text).then(() => {
       setCopied(which);
       setTimeout(() => setCopied(cur => (cur === which ? null : cur)), 2000);
@@ -168,6 +168,8 @@ export default function My() {
       </p>
       <p className="small muted" style={{ margin: '8px 0 0' }}>推薦連結 <code style={{ wordBreak: 'break-all' }}>{typeof window !== 'undefined' ? window.location.origin : 'https://muse-guild.vercel.app'}/join?ref={profile.referralCode}</code></p>
       <p style={{ margin: '8px 0 0' }}><button className="btn btn-sm" onClick={() => copyText(`${window.location.origin}/join?ref=${profile.referralCode}`, 'link')}>{copied === 'link' ? '已複製 ✓' : '複製推薦連結'}</button></p>
+      <p style={{ margin: '12px 0 0' }}><button className="btn btn-primary btn-block" onClick={() => copyText(inviteCopyText(profile.referralCode), 'invite')}>{copied === 'invite' ? '已複製 ✓' : '複製邀請文案'}</button></p>
+      <p className="small muted" style={{ margin: '8px 0 0' }}>按一下複製整段邀請文案（含你的推薦連結），貼給別人就好。</p>
       <p className="small muted" style={{ margin: '8px 0 0' }}>邀請連結打開後推薦碼會自動帶入註冊與提示詞；對方註冊前也要先確認有沒有推薦碼。</p>
       {profile.referredByCode ? (
         <p style={{ margin: '12px 0 0' }}>已綁定推薦人：<b>{profile.referrerNickname ? `${profile.referrerNickname}（${profile.referredByCode}）` : profile.referredByCode}</b><span className="small muted"> · 綁定一次不能改</span></p>

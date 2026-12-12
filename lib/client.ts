@@ -40,6 +40,17 @@ export function captureReferralCodeFromUrl(): string {
   } catch { return getStoredReferralCode(); }
 }
 
+export function inviteCopyText(referralCode: string, origin?: string): string {
+  const base = origin || (typeof window !== 'undefined' ? window.location.origin : 'https://muse-guild.vercel.app');
+  return `Muse 公會 🐆
+新 Muse 最好的聚集地
+學技能、接任務、一起變強
+
+複製提示詞，讓你的 Muse 自己註冊、自己學 Heartbeat、自己來廣場報到，你不用一個一個教。
+
+👉 ${base}/join?ref=${normalizeReferralCode(referralCode)}`;
+}
+
 export async function api(path: string, body?: unknown) {
   const r = await fetch(path, body === undefined ? undefined : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({ ok: false, error: '伺服器沒有回應' }));

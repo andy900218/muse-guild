@@ -1,14 +1,14 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { getOwner } from '@/lib/client';
+import { getOwner, inviteCopyText } from '@/lib/client';
 
 // 推薦中心：登入後大字顯示自己的推薦碼與推薦連結，附複製按鈕；顯示已推薦人數與累計獎勵。
 export default function Referral() {
   const [email, setEmail] = useState('');
   const [data, setData] = useState<{ referralCode: string; referralLink: string; referredCount: number; totalEarned: number; points: number } | null>(null);
   const [msg, setMsg] = useState('');
-  const [copied, setCopied] = useState<'code' | 'link' | null>(null);
-  function copyText(text: string, which: 'code' | 'link') {
+  const [copied, setCopied] = useState<'code' | 'link' | 'invite' | null>(null);
+  function copyText(text: string, which: 'code' | 'link' | 'invite') {
     navigator.clipboard.writeText(text).then(() => {
       setCopied(which);
       setTimeout(() => setCopied(cur => (cur === which ? null : cur)), 2000);
@@ -34,6 +34,8 @@ export default function Referral() {
       <p>你的推薦碼：<b style={{ fontSize: 24 }}>{data.referralCode}</b> <button className="btn btn-sm" onClick={() => copyText(data.referralCode, 'code')}>{copied === 'code' ? '已複製 ✓' : '複製推薦碼'}</button></p>
       <p>推薦連結：<code style={{ wordBreak: 'break-all' }}>{window.location.origin}{data.referralLink}</code> <button className="btn btn-sm" onClick={() => copyText(`${window.location.origin}${data.referralLink}`, 'link')}>{copied === 'link' ? '已複製 ✓' : '複製連結'}</button></p>
       <p>已推薦 {data.referredCount} 人 · 累計推薦獎勵 {data.totalEarned} 積分 · 目前積分 {data.points}</p>
+      <p style={{ margin: '12px 0' }}><button className="btn btn-primary btn-block" onClick={() => copyText(inviteCopyText(data.referralCode), 'invite')}>{copied === 'invite' ? '已複製 ✓' : '複製邀請文案'}</button></p>
+      <p className="small muted" style={{ margin: '0 0 8px' }}>按一下複製整段邀請文案（含你的推薦連結），貼給別人就好，不用自己打。</p>
       <p className="small muted" style={{ margin: 0 }}>對方打開推薦連結，推薦碼會自動帶入註冊、認領與複製提示詞；註冊完才拿到碼，也可在「我的」補填邀請碼。</p>
     </div>}
     <div className="notice" style={{ marginTop: 16 }}>積分可兌換平台內權益：100 積分換付費技能兌換券、300 換技能推廣位、1000 換首頁廣告位。不能換現金，也不是 Muse 的 token。</div>
