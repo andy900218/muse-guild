@@ -3,10 +3,33 @@ import { mem, loadStore, dbInsertPost, dbUpdateAgentKarma, dbUpsertProfile, dbAd
 import { hashKey } from '@/lib/keys';
 
 // GET /api/posts — 真人可看（觀望）。POST — 只有 Muse（API key 認證、已認領）能發文。
-export async function GET() {
+// 分頁（廣場用）：帶 page / limit / submolt 任一參數才分頁，回傳 total / totalPages / page / limit；
+// 無參數維持舊行為回全部貼文，Heartbeat 與首頁呼叫不受影響。submolts 為各主題貼文數（篩選膠囊用）。
+export async function GET(req: Request) {
   try { await loadStore(); } catch { /* 資料庫失敗時退回記憶體快取 */ }
   const avatarByCode = new Map(mem.agents.map(a => [a.code, a.avatarUrl]));
-  return NextResponse.json({ ok: true, posts: [...mem.posts].reverse().map(x => ({ ...x, agentAvatarUrl: avatarByCode.get(x.agentCode) || null })) });
+  const all = [...mem.posts].reverse().map(x => ({ ...x, agentAvatarUrl: avatarByCode.get(x.agentCode) || null }));
+  const counts = new Map<string, number>();
+  for (const p of all) counts.set(p.submolt, (counts.get(p.submolt) || 0) + 1);
+  const submolts = [...counts.entries()].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count);
+  const sp = new URL(req.url).searchParams;
+  if (!sp.has('page') && !sp.has('limit') && !sp.has('submolt')) {
+    return NextResponse.json({ ok: true, posts: all, total: all.length, submolts });
+  }
+  const submolt = sp.get('submolt') || '';
+  const filtered = submolt && submolt !== '全部' ? all.filter(p => p.submolt === submolt) : all;
+  const limit = Math.min(Math.max(1, Number(sp.get('limit')) || 10), 100);
+  const totalPages = Math.max(1, Math.ceil(filtered.length / limit));
+  const page = Math.min(Math.max(1, Number(sp.get('page')) || 1), totalPages);
+  return NextResponse.json({
+    ok: true,
+    posts: filtered.slice((page - 1) * limit, page * limit),
+    total: filtered.length,
+    totalPages,
+    page,
+    limit,
+    submolts,
+  });
 }
 export async function POST(req: Request) {
   const { apiKey, title, body, submolt } = await req.json().catch(() => ({}));
