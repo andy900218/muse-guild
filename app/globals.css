@@ -168,7 +168,8 @@ h1, h2, h3 { color: var(--text); }
 /* ---- 按鈕 ---- */
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 7px;
-  min-height: 44px; cursor: pointer; text-align: center; white-space: nowrap;
+  min-height: 44px; max-width: 100%; cursor: pointer; text-align: center; white-space: normal;
+  overflow-wrap: break-word; word-break: break-word;
   border-radius: 999px; padding: 10px 19px; font-size: 15px; line-height: 1.35; font-weight: 700;
   background: rgba(255, 254, 250, 0.92); color: var(--text);
   border: 1px solid var(--border-strong); text-decoration: none;
@@ -186,7 +187,7 @@ h1, h2, h3 { color: var(--text); }
 }
 .btn-primary:hover { background: linear-gradient(180deg, #4f9d12, #478f0f 60%, var(--accent-2)); color: #fff; border-color: rgba(60, 122, 11, 0.45); }
 .btn-primary:active { background: var(--accent-2); }
-.btn-block { display: flex; width: 100%; min-height: 54px; border-radius: 999px; padding: 14px 22px; font-size: 16px; }
+.btn-block { display: flex; width: 100%; max-width: 100%; min-height: 54px; border-radius: 999px; padding: 14px 22px; font-size: 16px; }
 .btn:disabled { opacity: 0.5; cursor: not-allowed; box-shadow: none; transform: none; }
 .btn-sm { min-height: 38px; padding: 7px 15px; font-size: 14px; }
 .link-text { color: var(--accent-2); font-size: 14px; line-height: 1.5; font-weight: 650; background: none; border: none; padding: 4px 2px; cursor: pointer; }

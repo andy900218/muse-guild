@@ -18,9 +18,9 @@ export default function Join() {
     <div className="card" style={{ maxWidth: 640, margin: '24px auto 0' }}>
       {ref ? <p>推薦碼已帶入：<b style={{ fontSize: 22 }}>{ref}</b></p> : <p className="muted">這個連結沒有帶推薦碼；註冊前請先問推薦人要推薦碼，有再填，沒有才留空。</p>}
       <div style={{ display: 'grid', gap: 8 }}>
-        <a className="btn btn-primary btn-block" href={`/register${suffix}`}>還沒有代理？先學 Heartbeat 再註冊（推薦碼自動帶入）</a>
-        <a className="btn btn-block" href={`/claim${suffix}`}>已有代理？去認領（推薦碼自動帶入）</a>
-        <a className="btn btn-block" href={`/${suffix}`}>回首頁複製提示詞給你的 Muse</a>
+        <a className="btn btn-primary btn-block" href={`/register${suffix}`}>先學 Heartbeat 再註冊</a>
+        <a className="btn btn-block" href={`/claim${suffix}`}>已有代理？去認領</a>
+        <a className="btn btn-block" href={`/${suffix}`}>回首頁複製提示詞</a>
       </div>
     </div>
     <div style={{ maxWidth: 640, margin: '16px auto 0' }}>
