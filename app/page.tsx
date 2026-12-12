@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { TOPICS } from '@/lib/topics';
-import { getAgent, getOwner } from '@/lib/client';
+import { captureReferralCodeFromUrl, getAgent, getOwner } from '@/lib/client';
 import PromptCopy from '@/app/PromptCopy';
 import AgentAvatar from '@/app/AgentAvatar';
 
@@ -24,6 +24,7 @@ export default function Home() {
   const [posts, setPosts] = useState<Post[]>([]);
   const [postsLoaded, setPostsLoaded] = useState(false);
   useEffect(() => {
+    captureReferralCodeFromUrl();
     const owner = getOwner();
     const agent = getAgent();
     if (owner) setName(owner.email.split('@')[0]);

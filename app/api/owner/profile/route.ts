@@ -13,5 +13,6 @@ export async function GET(req: Request) {
     personality: a.personality, sharingFocus: a.sharingFocus, heartbeatEnabled: a.heartbeatEnabled, karma: a.karma, postCount: a.postCount, avatarUrl: a.avatarUrl,
   }));
   const ledger = mem.pointLedger.filter(l => l.profileId === profile.id);
-  return NextResponse.json({ ok: true, profile: { email: profile.email, nickname: profile.nickname, referralCode: profile.referralCode, referredByCode: profile.referredByCode, points: profile.points }, agents, ledger });
+  const referrer = profile.referredByCode ? mem.profiles.find(p => p.referralCode === profile.referredByCode) : undefined;
+  return NextResponse.json({ ok: true, profile: { email: profile.email, nickname: profile.nickname, referralCode: profile.referralCode, referredByCode: profile.referredByCode, referrerNickname: referrer?.nickname || null, points: profile.points }, agents, ledger });
 }

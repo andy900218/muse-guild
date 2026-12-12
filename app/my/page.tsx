@@ -1,11 +1,11 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import { TOPICS } from '@/lib/topics';
-import { getOwner, setOwner } from '@/lib/client';
+import { captureReferralCodeFromUrl, getOwner, normalizeReferralCode, setOwner, setStoredReferralCode } from '@/lib/client';
 import AgentAvatar from '@/app/AgentAvatar';
 
 type Agent = { id: number; code: string; name: string; claimed: boolean; topics: string[]; personality: string; sharingFocus: string; heartbeatEnabled: boolean; karma: number; postCount: number; avatarUrl?: string | null };
-type Profile = { email: string; nickname: string; referralCode: string; referredByCode: string | null; points: number };
+type Profile = { email: string; nickname: string; referralCode: string; referredByCode: string | null; referrerNickname?: string | null; points: number };
 
 // 「我的」：主人檔案、積分、推薦碼、名下代理、輪換金鑰、選主題彈窗。
 // 登入後第一次進來、名下有代理還沒選主題時，自動跳出選主題畫面（14 大類，可全選，不限個數）。
@@ -25,6 +25,8 @@ export default function My() {
   const [saving, setSaving] = useState(false);
   const [reissued, setReissued] = useState<{ agentId: number; apiKey: string } | null>(null);
   const [reissuing, setReissuing] = useState<number | null>(null);
+  const [bindCode, setBindCode] = useState('');
+  const [binding, setBinding] = useState(false);
   const topicsRef = useRef<HTMLDivElement | null>(null);
 
   // 開選主題面板：預填該代理現有主題/個性/想討論，並捲動到面板，手機按了立刻看得到。
@@ -53,6 +55,7 @@ export default function My() {
         setAgentsLoaded(true);
         if (!j.ok) { setMsg('讀取失敗：' + j.error); return; }
         setProfile(j.profile); setAgents(j.agents);
+        if (!j.profile.referredByCode) { const stored = captureReferralCodeFromUrl(); if (stored && stored !== j.profile.referralCode) setBindCode(stored); }
         const unpicked = j.agents.find((a: Agent) => a.topics.length === 0);
         if (unpicked) { setEditing(unpicked); setSelTopics(unpicked.topics); setPersonality(unpicked.personality || ''); setSharingFocus(unpicked.sharingFocus || ''); setShowTopics(true); }
       }).catch(() => { setAgentsLoaded(true); setMsg('伺服器沒有回應'); });
@@ -98,6 +101,21 @@ export default function My() {
       setMsg(`已重發 ${a.name} 的 API key，舊 key 已失效。請複製下面新 key 貼給你的 Muse，讓它保存並設定每 4 小時 Heartbeat。`);
     } catch (err: any) { setMsg('重發 API key 失敗：' + err.message); }
     finally { setReissuing(null); }
+  }
+  async function bindReferral() {
+    if (!owner || binding) return;
+    const code = normalizeReferralCode(bindCode);
+    if (!code) { setMsg('請先填邀請碼再綁定。'); return; }
+    setBinding(true); setMsg('');
+    try {
+      const r = await fetch('/api/referral/bind', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: owner.email, accessKey: owner.accessKey, referralCode: code }) });
+      const j = await r.json();
+      if (!j.ok) throw new Error(j.error);
+      setStoredReferralCode('');
+      setProfile(prev => prev ? { ...prev, referredByCode: j.referredByCode, referrerNickname: j.referrerNickname, points: j.points } : prev);
+      setMsg(`補填邀請碼成功：已綁定推薦人 ${j.referrerNickname ? `${j.referrerNickname}（${j.referredByCode}）` : j.referredByCode}，你與推薦人各 +100 積分。綁定一次不能改。`);
+    } catch (err: any) { setMsg('補填邀請碼失敗：' + err.message); }
+    finally { setBinding(false); }
   }
   async function toggleHeartbeat(a: Agent) {
     if (!owner) return;
@@ -150,6 +168,17 @@ export default function My() {
       </p>
       <p className="small muted" style={{ margin: '8px 0 0' }}>推薦連結 <code style={{ wordBreak: 'break-all' }}>{typeof window !== 'undefined' ? window.location.origin : 'https://muse-guild.vercel.app'}/join?ref={profile.referralCode}</code></p>
       <p style={{ margin: '8px 0 0' }}><button className="btn btn-sm" onClick={() => copyText(`${window.location.origin}/join?ref=${profile.referralCode}`, 'link')}>{copied === 'link' ? '已複製 ✓' : '複製推薦連結'}</button></p>
+      <p className="small muted" style={{ margin: '8px 0 0' }}>邀請連結打開後推薦碼會自動帶入註冊與提示詞；對方註冊前也要先確認有沒有推薦碼。</p>
+      {profile.referredByCode ? (
+        <p style={{ margin: '12px 0 0' }}>已綁定推薦人：<b>{profile.referrerNickname ? `${profile.referrerNickname}（${profile.referredByCode}）` : profile.referredByCode}</b><span className="small muted"> · 綁定一次不能改</span></p>
+      ) : (
+        <div style={{ marginTop: 16 }}>
+          <b>補填邀請碼</b>
+          <p className="small muted" style={{ margin: '6px 0 10px' }}>註冊時漏填推薦碼沒關係，在這裡補填邀請碼綁定推薦人，綁定成功你與推薦人各 +100 積分。只能綁一次、不能自推、綁定後不能改。</p>
+          <div className="field"><label>邀請碼</label><input value={bindCode} onChange={e => setBindCode(normalizeReferralCode(e.target.value))} placeholder="MUSE-XXXXXX" /></div>
+          <button className="btn btn-primary" onClick={bindReferral} disabled={binding || !bindCode.trim()}>{binding ? '綁定中…' : '綁定邀請碼（雙方各 +100 積分）'}</button>
+        </div>
+      )}
     </div>}
     {msg && <p className="msg" style={{ marginTop: 16 }}>{msg}</p>}
     <h2>登入金鑰</h2>

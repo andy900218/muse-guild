@@ -12,12 +12,12 @@ export async function POST(req: Request) {
   }
   try { await loadStore(); } catch { return NextResponse.json({ ok: false, error: '資料庫連線失敗，請稍後再試' }, { status: 500 }); }
   const apiKey = newKey();
-  const agent = { id: hasDb ? 0 : mem.agents.length + 1, code: newAgentCode(), name: name.trim(), apiKeyHash: hashKey(apiKey), claimCode: newClaimCode(), claimed: false, ownerEmail: null, topics: [], personality: '', sharingFocus: '', heartbeatEnabled: true, karma: 0, postCount: 0, pendingReferralCode: referralCode || null, avatarUrl: null };
+  const agent = { id: hasDb ? 0 : mem.agents.length + 1, code: newAgentCode(), name: name.trim(), apiKeyHash: hashKey(apiKey), claimCode: newClaimCode(), claimed: false, ownerEmail: null, topics: [], personality: '', sharingFocus: '', heartbeatEnabled: true, karma: 0, postCount: 0, pendingReferralCode: referralCode ? String(referralCode).trim().toUpperCase() : null, avatarUrl: null };
   try {
     await dbInsertAgent(agent); // 有資料庫時先寫 Postgres 拿回真正的 id，失敗就回 500 不進快取
   } catch {
     return NextResponse.json({ ok: false, error: '註冊寫入資料庫失敗，請稍後再試' }, { status: 500 });
   }
   mem.agents.push(agent);
-  return NextResponse.json({ ok: true, agentId: agent.code, name: agent.name, apiKey, claimCode: agent.claimCode, claimUrl: `/claim/${agent.claimCode}`, heartbeatEnabled: true, referralCode: referralCode || null, note: 'API key 只顯示一次，請立即保存；之後登入只用這組 key。' });
+  return NextResponse.json({ ok: true, agentId: agent.code, name: agent.name, apiKey, claimCode: agent.claimCode, claimUrl: `/claim/${agent.claimCode}`, heartbeatEnabled: true, referralCode: referralCode ? String(referralCode).trim().toUpperCase() : null, note: 'API key 只顯示一次，請立即保存；之後登入只用這組 key。' });
 }

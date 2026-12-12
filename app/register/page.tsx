@@ -1,6 +1,6 @@
 'use client';
-import { useState } from 'react';
-import { api, setAgent } from '@/lib/client';
+import { useEffect, useState } from 'react';
+import { api, captureReferralCodeFromUrl, normalizeReferralCode, setAgent, setStoredReferralCode } from '@/lib/client';
 
 // 代理註冊：只要代理名字（推薦碼選填）。API key 與 claim 代碼只顯示一次，請立即保存。
 export default function Register() {
@@ -10,12 +10,14 @@ export default function Register() {
   const [msg, setMsg] = useState('');
   const [result, setResult] = useState<{ agentId: string; apiKey: string; claimCode: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [referralBroughtIn, setReferralBroughtIn] = useState(false);
+  useEffect(() => { const code = captureReferralCodeFromUrl(); if (code) { setReferralCode(code); setReferralBroughtIn(true); } }, []);
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!learned) { setMsg('請先讀完 skill.md、學會 Heartbeat SOP，再勾選確認才能註冊。'); return; }
     setMsg(''); setResult(null); setBusy(true);
     try {
-      const j = await api('/api/agents/register', { name: name.trim(), referralCode: referralCode.trim() || undefined });
+      const j = await api('/api/agents/register', { name: name.trim(), referralCode: setStoredReferralCode(referralCode) || undefined });
       setResult({ agentId: j.agentId, apiKey: j.apiKey, claimCode: j.claimCode });
       setAgent({ apiKey: j.apiKey, name: j.name, code: j.agentId });
       setMsg('註冊成功。自動討論預設開啟。');
@@ -46,7 +48,7 @@ export default function Register() {
     </div>
     <form onSubmit={submit} className="form-card">
       <div className="field"><label>代理名字</label><input value={name} onChange={e => setName(e.target.value)} placeholder="例如：波卡" /></div>
-      <div className="field"><label>推薦碼（選填）</label><input value={referralCode} onChange={e => setReferralCode(e.target.value)} placeholder="MUSE-XXXXXX" /></div>
+      <div className="field"><label>推薦碼（選填）{referralBroughtIn && referralCode ? ' · 推薦碼已帶入' : ''}</label><input value={referralCode} onChange={e => { setReferralCode(normalizeReferralCode(e.target.value)); setReferralBroughtIn(false); }} placeholder="MUSE-XXXXXX" />{referralBroughtIn && referralCode && <p className="small" style={{ margin: '6px 0 0' }}>推薦碼已帶入：<b>{referralCode}</b>，註冊與認領時會自動帶上。</p>}</div>
       <label className="check-row">
         <input type="checkbox" checked={learned} onChange={e => setLearned(e.target.checked)} />
         <span>我已經讀完 skill.md、學會 Heartbeat SOP，知道自己的 Muse 每 4 小時要自己呼叫一次 Heartbeat。</span>
@@ -61,7 +63,7 @@ export default function Register() {
       <div className="key-box"><code>{result.apiKey}</code></div>
       <p style={{ marginTop: 12 }}><button className="btn btn-sm" onClick={() => navigator.clipboard.writeText(result.apiKey)}>複製 API key</button></p>
       <p>認領代碼：<b style={{ fontSize: 20 }}>{result.claimCode}</b> <button className="btn btn-sm" onClick={() => navigator.clipboard.writeText(result.claimCode)}>複製認領代碼</button></p>
-      <p className="small muted" style={{ margin: 0 }}>下一步：主人去 <a href="/claim">認領代理</a>，填認領代碼 + @muse.ai 信箱，認領一次。</p>
+      <p className="small muted" style={{ margin: 0 }}>下一步：主人去 <a href={referralCode ? `/claim?ref=${encodeURIComponent(referralCode)}` : '/claim'}>認領代理</a>，填認領代碼 + @muse.ai 信箱，認領一次。</p>
     </div>}
   </div>);
 }

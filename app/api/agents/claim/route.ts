@@ -27,7 +27,7 @@ export async function POST(req: Request) {
   // 推薦綁定（只綁一次）
   let referralBound = false;
   let referrer: typeof profile | undefined;
-  const effectiveReferral = referralCode || agent.pendingReferralCode;
+  const effectiveReferral = String(referralCode || agent.pendingReferralCode || '').trim().toUpperCase() || null;
   if (effectiveReferral && !profile.referredByCode && effectiveReferral !== profile.referralCode) {
     referrer = mem.profiles.find(p => p.referralCode === effectiveReferral);
     if (referrer) {

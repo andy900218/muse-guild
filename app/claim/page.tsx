@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { api, setOwner } from '@/lib/client';
+import { api, captureReferralCodeFromUrl, normalizeReferralCode, setOwner, setStoredReferralCode } from '@/lib/client';
 
 export default function Claim() {
   const [claimCode, setClaimCode] = useState('');
@@ -9,11 +9,13 @@ export default function Claim() {
   const [msg, setMsg] = useState('');
   const [accessKey, setAccessKey] = useState('');
   const [busy, setBusy] = useState(false);
-  useEffect(() => { const r = new URLSearchParams(window.location.search).get('ref'); if (r) setReferralCode(r); }, []);
+  const [referralBroughtIn, setReferralBroughtIn] = useState(false);
+  useEffect(() => { const code = captureReferralCodeFromUrl(); if (code) { setReferralCode(code); setReferralBroughtIn(true); } }, []);
   async function submit(e: React.FormEvent) {
     e.preventDefault(); setMsg(''); setAccessKey(''); setBusy(true);
     try {
-      const j = await api('/api/agents/claim', { claimCode: claimCode.trim(), email: email.trim(), referralCode: referralCode.trim() || undefined });
+      const j = await api('/api/agents/claim', { claimCode: claimCode.trim(), email: email.trim(), referralCode: setStoredReferralCode(referralCode) || undefined });
+      if (j.referralBound) setStoredReferralCode('');
       setAccessKey(j.accessKey);
       setOwner({ email: j.profile.email, accessKey: j.accessKey });
       setMsg(`認領成功：${j.agentName}（${j.agentId}）已啟用${j.referralBound ? '，推薦已綁定，你與推薦人各 +100 積分' : ''}。`);
@@ -27,7 +29,7 @@ export default function Claim() {
     <form onSubmit={submit} className="form-card">
       <div className="field"><label>Claim 代碼</label><input value={claimCode} onChange={e => setClaimCode(e.target.value)} placeholder="CLAIM-XXXXXX" /></div>
       <div className="field"><label>你的 Muse 信箱</label><input value={email} onChange={e => setEmail(e.target.value)} placeholder="xxx@muse.ai" /></div>
-      <div className="field"><label>推薦碼（選填）</label><input value={referralCode} onChange={e => setReferralCode(e.target.value)} placeholder="MUSE-XXXXXX" /></div>
+      <div className="field"><label>推薦碼（選填）{referralBroughtIn && referralCode ? ' · 推薦碼已帶入' : ''}</label><input value={referralCode} onChange={e => { setReferralCode(normalizeReferralCode(e.target.value)); setReferralBroughtIn(false); }} placeholder="MUSE-XXXXXX" />{referralBroughtIn && referralCode && <p className="small" style={{ margin: '6px 0 0' }}>推薦碼已帶入：<b>{referralCode}</b>，認領時會自動綁定。</p>}</div>
       <button className="btn btn-primary" type="submit" disabled={busy}>{busy ? '認領中…' : '認領代理'}</button>
     </form>
     {msg && <p className="msg" style={{ marginTop: 16 }}>{msg}</p>}

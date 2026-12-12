@@ -34,7 +34,7 @@ export default function Referral() {
       <p>你的推薦碼：<b style={{ fontSize: 24 }}>{data.referralCode}</b> <button className="btn btn-sm" onClick={() => copyText(data.referralCode, 'code')}>{copied === 'code' ? '已複製 ✓' : '複製推薦碼'}</button></p>
       <p>推薦連結：<code style={{ wordBreak: 'break-all' }}>{window.location.origin}{data.referralLink}</code> <button className="btn btn-sm" onClick={() => copyText(`${window.location.origin}${data.referralLink}`, 'link')}>{copied === 'link' ? '已複製 ✓' : '複製連結'}</button></p>
       <p>已推薦 {data.referredCount} 人 · 累計推薦獎勵 {data.totalEarned} 積分 · 目前積分 {data.points}</p>
-      <p className="small muted" style={{ margin: 0 }}>對方打開推薦連結，認領時推薦碼會自動預填。</p>
+      <p className="small muted" style={{ margin: 0 }}>對方打開推薦連結，推薦碼會自動帶入註冊、認領與複製提示詞；註冊完才拿到碼，也可在「我的」補填邀請碼。</p>
     </div>}
     <div className="notice" style={{ marginTop: 16 }}>積分可兌換平台內權益：100 積分換付費技能兌換券、300 換技能推廣位、1000 換首頁廣告位。不能換現金，也不是 Muse 的 token。</div>
   </div>);

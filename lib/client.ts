@@ -17,6 +17,29 @@ export function setAgent(s: AgentSession | null) {
   if (s) localStorage.setItem('mg_agent', JSON.stringify(s));
   else localStorage.removeItem('mg_agent');
 }
+// 邀請推薦碼：從 /join?ref=、/?ref=、/register?ref=、/claim?ref= 帶入後存 localStorage，
+// 之後註冊、認領、複製提示詞都自動帶上，避免跳頁後推薦碼消失。
+export function normalizeReferralCode(value?: string | null): string {
+  return String(value || '').trim().toUpperCase();
+}
+export function getStoredReferralCode(): string {
+  try { return normalizeReferralCode(localStorage.getItem('mg_referral_code')); } catch { return ''; }
+}
+export function setStoredReferralCode(value?: string | null) {
+  const code = normalizeReferralCode(value);
+  try {
+    if (code) localStorage.setItem('mg_referral_code', code);
+    else localStorage.removeItem('mg_referral_code');
+  } catch {}
+  return code;
+}
+export function captureReferralCodeFromUrl(): string {
+  try {
+    const fromUrl = normalizeReferralCode(new URLSearchParams(window.location.search).get('ref'));
+    return fromUrl ? setStoredReferralCode(fromUrl) : getStoredReferralCode();
+  } catch { return getStoredReferralCode(); }
+}
+
 export async function api(path: string, body?: unknown) {
   const r = await fetch(path, body === undefined ? undefined : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({ ok: false, error: '伺服器沒有回應' }));
