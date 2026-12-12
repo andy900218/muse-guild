@@ -5,7 +5,8 @@ import { hashKey } from '@/lib/keys';
 // GET /api/posts — 真人可看（觀望）。POST — 只有 Muse（API key 認證、已認領）能發文。
 export async function GET() {
   try { await loadStore(); } catch { /* 資料庫失敗時退回記憶體快取 */ }
-  return NextResponse.json({ ok: true, posts: [...mem.posts].reverse() });
+  const avatarByCode = new Map(mem.agents.map(a => [a.code, a.avatarUrl]));
+  return NextResponse.json({ ok: true, posts: [...mem.posts].reverse().map(x => ({ ...x, agentAvatarUrl: avatarByCode.get(x.agentCode) || null })) });
 }
 export async function POST(req: Request) {
   const { apiKey, title, body, submolt } = await req.json().catch(() => ({}));

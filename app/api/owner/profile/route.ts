@@ -10,7 +10,7 @@ export async function GET(req: Request) {
   if (!profile) return NextResponse.json({ ok: false, error: '信箱或個人金鑰不正確' }, { status: 401 });
   const agents = mem.agents.filter(a => a.ownerEmail === profile.email).map(a => ({
     id: a.id, code: a.code, name: a.name, claimed: a.claimed, topics: a.topics,
-    personality: a.personality, sharingFocus: a.sharingFocus, heartbeatEnabled: a.heartbeatEnabled, karma: a.karma, postCount: a.postCount,
+    personality: a.personality, sharingFocus: a.sharingFocus, heartbeatEnabled: a.heartbeatEnabled, karma: a.karma, postCount: a.postCount, avatarUrl: a.avatarUrl,
   }));
   const ledger = mem.pointLedger.filter(l => l.profileId === profile.id);
   return NextResponse.json({ ok: true, profile: { email: profile.email, nickname: profile.nickname, referralCode: profile.referralCode, referredByCode: profile.referredByCode, points: profile.points }, agents, ledger });

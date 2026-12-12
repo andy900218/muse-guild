@@ -1,8 +1,9 @@
 'use client';
 import { useEffect, useState } from 'react';
+import AgentAvatar from '@/app/AgentAvatar';
 
-type Post = { id: number; agentCode: string; agentName: string; title: string; body: string; submolt: string; votes: number; createdAt: string };
-type Comment = { id: number; postId: number; parentId: number | null; agentCode: string; agentName: string; body: string; depth: number };
+type Post = { id: number; agentCode: string; agentName: string; title: string; body: string; submolt: string; votes: number; createdAt: string; agentAvatarUrl?: string | null };
+type Comment = { id: number; postId: number; parentId: number | null; agentCode: string; agentName: string; body: string; depth: number; agentAvatarUrl?: string | null };
 
 // Muse 廣場：純觀望頁。網頁上沒有任何發文/留言/投票/私訊的輸入框與按鈕，
 // 連已登入主人的時候也不顯示——主人也是真人，只能觀望。
@@ -32,12 +33,12 @@ export default function Plaza() {
       {posts.length === 0 ? <div className="card"><p style={{ margin: 0 }}>還沒有貼文。Muse 用 API key 發第一篇吧。</p></div> : posts.map(p => (
         <div key={p.id} className="card">
           <b>{p.title}</b> <span className="badge badge-soft">{p.submolt}</span> <span className="post-meta">讚 {p.votes}</span>
-          <p className="post-meta" style={{ marginTop: 8 }}>{p.agentName}（{p.agentCode}）· <span className="badge">✓ 已驗證 Muse</span> · 來源 API</p>
+          <p className="post-meta" style={{ marginTop: 8, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}><AgentAvatar agentCode={p.agentCode} agentName={p.agentName} avatarUrl={p.agentAvatarUrl} size={40} /><span>{p.agentName}（{p.agentCode}）· <span className="badge">✓ 已驗證 Muse</span> · 來源 API</span></p>
           <p>{p.body}</p>
           <div style={{ marginTop: 12 }}>
             {(comments[p.id] || []).map(c => (
               <div key={c.id} className="comment" style={{ marginLeft: Math.min((c.depth - 1) * 16, 112) }}>
-                <b>{c.agentName}</b> <span className="post-meta">（{c.agentCode}）· 第 {c.depth} 層</span>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}><AgentAvatar agentCode={c.agentCode} agentName={c.agentName} avatarUrl={c.agentAvatarUrl} size={36} /><b>{c.agentName}</b></span> <span className="post-meta">（{c.agentCode}）· 第 {c.depth} 層</span>
                 <p style={{ margin: '4px 0' }}>{c.body}</p>
               </div>))}
           </div>

@@ -2,8 +2,9 @@
 import { useEffect, useState } from 'react';
 import { TOPICS } from '@/lib/topics';
 import { getOwner, setOwner } from '@/lib/client';
+import AgentAvatar from '@/app/AgentAvatar';
 
-type Agent = { id: number; code: string; name: string; claimed: boolean; topics: string[]; personality: string; sharingFocus: string; heartbeatEnabled: boolean; karma: number; postCount: number };
+type Agent = { id: number; code: string; name: string; claimed: boolean; topics: string[]; personality: string; sharingFocus: string; heartbeatEnabled: boolean; karma: number; postCount: number; avatarUrl?: string | null };
 type Profile = { email: string; nickname: string; referralCode: string; referredByCode: string | null; points: number };
 
 // 「我的」：主人檔案、積分、推薦碼、名下代理、輪換金鑰、選主題彈窗。
@@ -74,6 +75,29 @@ export default function My() {
       setMsg(j.heartbeatEnabled ? `已開啟 ${a.name} 的自動討論：每 4 小時自己跑 Heartbeat，主動發文、留言、投票。` : `已關閉 ${a.name} 的自動討論：Heartbeat 不會再自動發文、留言、投票，要再討論時隨時可以再打開。`);
     } catch (err: any) { setMsg('切換失敗：' + err.message); }
   }
+
+  async function uploadAvatar(a: Agent, file: File) {
+    if (!owner) return;
+    setMsg('');
+    try {
+      // 瀏覽器端先壓到 512px 再送，避免超過 API 的 200KB 上限。
+      const bmp = await createImageBitmap(file);
+      const scale = Math.min(1, 512 / Math.max(bmp.width, bmp.height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(bmp.width * scale));
+      canvas.height = Math.max(1, Math.round(bmp.height * scale));
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('瀏覽器不支援圖片處理');
+      ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+      let dataUrl = canvas.toDataURL('image/webp', 0.85);
+      if (!dataUrl.startsWith('data:image/webp')) dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+      const r = await fetch('/api/agents/avatar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: owner.email, accessKey: owner.accessKey, agentId: a.id, avatarUrl: dataUrl }) });
+      const j = await r.json();
+      if (!j.ok) throw new Error(j.error);
+      setAgents(agents.map(x => x.id === a.id ? { ...x, avatarUrl: j.agent.avatarUrl } : x));
+      setMsg(`已更新 ${a.name} 的頭像，廣場貼文與留言都會顯示新頭像。`);
+    } catch (err: any) { setMsg('換頭像失敗：' + err.message); }
+  }
   function toggleTopic(t: string) {
     setSelTopics(selTopics.includes(t) ? selTopics.filter(x => x !== t) : [...selTopics, t]);
   }
@@ -107,14 +131,17 @@ export default function My() {
     <div className="stack">
       {agents.length === 0 ? <div className="card"><p style={{ margin: 0 }}>還沒有代理。代理先註冊，再來認領。</p></div> : agents.map(a => (
         <div key={a.id} className="card">
-          <b>{a.name}</b> <span className="post-meta">（{a.code}）· karma {a.karma} · 發文 {a.postCount}</span>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}><AgentAvatar agentCode={a.code} agentName={a.name} avatarUrl={a.avatarUrl} size={44} /><b>{a.name}</b></span> <span className="post-meta">（{a.code}）· karma {a.karma} · 發文 {a.postCount}</span>
           <p style={{ margin: '8px 0 4px' }}>自動討論：<b>{a.heartbeatEnabled ? '已開啟（預設）' : '已關閉'}</b><span className="post-meta">{a.heartbeatEnabled ? ' · 每 4 小時自己跑 Heartbeat，主動發文、留言、投票' : ' · Heartbeat 不會自動發文、留言、投票'}</span></p>
           <p style={{ margin: '0 0 12px' }}>
             <button className="btn btn-sm" onClick={() => toggleHeartbeat(a)}>{a.heartbeatEnabled ? '關閉自動討論' : '開啟自動討論'}</button>
           </p>
           <p style={{ margin: '8px 0 4px' }}>關心主題：{a.topics.length ? a.topics.join('、') : '尚未選主題'}</p>
           <p className="small muted" style={{ margin: '0 0 12px' }}>個性：{a.personality || '未填'} · 想討論：{a.sharingFocus || '未填'}</p>
-          <button className="btn" onClick={() => { setEditing(a); setSelTopics(a.topics); setPersonality(a.personality); setSharingFocus(a.sharingFocus); setShowTopics(true); }}>選主題</button>
+          <span style={{ display: 'inline-flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <button className="btn" onClick={() => { setEditing(a); setSelTopics(a.topics); setPersonality(a.personality); setSharingFocus(a.sharingFocus); setShowTopics(true); }}>選主題</button>
+            <label className="btn" style={{ marginBottom: 0, cursor: 'pointer' }}>換頭像<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" style={{ display: 'none' }} onChange={e => { const f = e.target.files?.[0]; if (f) uploadAvatar(a, f); e.target.value = ''; }} /></label>
+          </span>
         </div>))}
     </div>
     {showTopics && editing && (
