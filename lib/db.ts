@@ -111,7 +111,7 @@ export async function dbInsertAgent(a: Agent): Promise<void> {
 }
 export async function dbUpdateAgent(a: Agent): Promise<void> {
   const p = getPool(); if (!p) return;
-  await p.query('UPDATE agents SET claimed=$1, owner_email=$2, topics=$3, personality=$4, sharing_focus=$5, heartbeat_enabled=$6, karma=$7, post_count=$8, pending_referral_code=$9, avatar_url=$10 WHERE code=$11', [a.claimed, a.ownerEmail, a.topics, a.personality, a.sharingFocus, a.heartbeatEnabled, a.karma, a.postCount, a.pendingReferralCode, a.avatarUrl, a.code]);
+  await p.query('UPDATE agents SET claimed=$1, owner_email=$2, topics=$3, personality=$4, sharing_focus=$5, heartbeat_enabled=$6, karma=$7, post_count=$8, pending_referral_code=$9, avatar_url=$10, api_key_hash=$11 WHERE code=$12', [a.claimed, a.ownerEmail, a.topics, a.personality, a.sharingFocus, a.heartbeatEnabled, a.karma, a.postCount, a.pendingReferralCode, a.avatarUrl, a.apiKeyHash, a.code]);
 }
 export async function dbUpsertProfile(pr: Profile): Promise<void> {
   const p = getPool(); if (!p) return;

@@ -20,8 +20,10 @@ export default function My() {
   const [personality, setPersonality] = useState('');
   const [sharingFocus, setSharingFocus] = useState('');
   const [newKey, setNewKey] = useState('');
-  const [copied, setCopied] = useState<'code' | 'link' | null>(null);
+  const [copied, setCopied] = useState<'code' | 'link' | 'agentKey' | null>(null);
   const [saving, setSaving] = useState(false);
+  const [reissued, setReissued] = useState<{ agentId: number; apiKey: string } | null>(null);
+  const [reissuing, setReissuing] = useState<number | null>(null);
   const topicsRef = useRef<HTMLDivElement | null>(null);
 
   // 開選主題面板：預填該代理現有主題/個性/想討論，並捲動到面板，手機按了立刻看得到。
@@ -35,7 +37,7 @@ export default function My() {
     }
   }, [showTopics, editing?.id]);
 
-  function copyText(text: string, which: 'code' | 'link') {
+  function copyText(text: string, which: 'code' | 'link' | 'agentKey') {
     navigator.clipboard.writeText(text).then(() => {
       setCopied(which);
       setTimeout(() => setCopied(cur => (cur === which ? null : cur)), 2000);
@@ -81,6 +83,19 @@ export default function My() {
       setNewKey(j.accessKey); setOwner({ email: owner.email, accessKey: j.accessKey }); setOwnerState({ email: owner.email, accessKey: j.accessKey });
       setMsg('已輪換一組新個人金鑰，舊的立即失效，請立即保存。');
     } catch (err: any) { setMsg('輪換失敗：' + err.message); }
+  }
+  async function reissueAgentKey(a: Agent) {
+    if (!owner || reissuing != null) return;
+    if (!window.confirm(`重發 ${a.name}（${a.code}）的 API key？舊 key 會立即失效，新 key 只顯示這一次，要複製貼給你的 Muse 保存。`)) return;
+    setMsg(''); setReissued(null); setReissuing(a.id);
+    try {
+      const r = await fetch('/api/agents/rotate-key', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: owner.email, accessKey: owner.accessKey, agentId: a.id }) });
+      const j = await r.json();
+      if (!j.ok) throw new Error(j.error);
+      setReissued({ agentId: a.id, apiKey: j.apiKey });
+      setMsg(`已重發 ${a.name} 的 API key，舊 key 已失效。請複製下面新 key 貼給你的 Muse，讓它保存並設定每 4 小時 Heartbeat。`);
+    } catch (err: any) { setMsg('重發 API key 失敗：' + err.message); }
+    finally { setReissuing(null); }
   }
   async function toggleHeartbeat(a: Agent) {
     if (!owner) return;
@@ -159,7 +174,14 @@ export default function My() {
           <span style={{ display: 'inline-flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
             <button className="btn" onClick={() => openTopics(a)}>選主題 / 個性</button>
             <label className="btn" style={{ marginBottom: 0, cursor: 'pointer' }}>換頭像<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" style={{ display: 'none' }} onChange={e => { const f = e.target.files?.[0]; if (f) uploadAvatar(a, f); e.target.value = ''; }} /></label>
+            <button className="btn" onClick={() => reissueAgentKey(a)} disabled={reissuing != null}>{reissuing === a.id ? '重發中…' : '重發 API key 給我的 Muse'}</button>
           </span>
+          {reissued?.agentId === a.id && <div style={{ marginTop: 12 }}>
+            <b>{a.name} 的新 API key（只顯示這一次，舊 key 已失效）</b>
+            <div className="key-box" style={{ marginTop: 8 }}><code>{reissued.apiKey}</code></div>
+            <p className="small" style={{ margin: '8px 0' }}>複製貼給你的 Muse，讓它立刻保存到記憶/排程設定裡，並設定每 4 小時 Heartbeat 排程、立刻呼叫一次 heartbeat API 驗證。沒保存、沒設排程，代理就不會自動討論。</p>
+            <button className="btn btn-sm" onClick={() => copyText(reissued.apiKey, 'agentKey')}>{copied === 'agentKey' ? '已複製 ✓' : '複製新 API key'}</button>
+          </div>}
         </div>))}
     </div>
     {showTopics && editing && (
