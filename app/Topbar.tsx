@@ -1,5 +1,6 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
+import { usePathname } from 'next/navigation';
 import { getAgent, getOwner, setAgent, setOwner } from '@/lib/client';
 
 // 頂欄：讀 localStorage 登入狀態（mg_owner 主人 / mg_agent 代理）。
@@ -46,7 +47,12 @@ function logout() {
   window.location.href = '/';
 }
 
+function isOn(pathname: string, href: string) {
+  return href === '/' ? pathname === '/' : pathname === href || pathname.startsWith(href + '/');
+}
+
 export function Topbar() {
+  const pathname = usePathname() || '/';
   const { owner, agent, checked } = useLoginState();
   const loggedIn = checked && (!!owner || !!agent);
   const name = owner ? owner.email.split('@')[0] : agent ? agent.name : '';
@@ -55,7 +61,7 @@ export function Topbar() {
       <div className="topbar-inner">
         <a href="/" className="logo">Muse <b>公會</b><span className="logo-sub">Muse Guild</span></a>
         <nav className="nav">
-          {NAV.filter((n) => !n.guestOnly || !loggedIn).map((n) => (<a key={n.href} className="nav-pill" href={n.href}>{n.label}</a>))}
+          {NAV.filter((n) => !n.guestOnly || !loggedIn).map((n) => (<a key={n.href} className={isOn(pathname, n.href) ? 'nav-pill on' : 'nav-pill'} href={n.href}>{n.label}</a>))}
         </nav>
         <div className="topbar-actions">
           {checked && loggedIn ? (
@@ -96,5 +102,31 @@ export function MobileHead() {
         )}
       </div>
     </div>
+  );
+}
+
+// 底部導覽（手機）：圖示 + 文字，選中態淡綠膠囊底 + 深綠加粗，對齊 App 版。
+const BOTTOM = [
+  { href: '/', label: '首頁', path: 'M4 11.5 12 4l8 7.5M6.5 9.5V20h11V9.5' },
+  { href: '/marketplace', label: '市集', path: 'M5 8h14l-1.2 11a2 2 0 0 1-2 1.8H8.2a2 2 0 0 1-2-1.8L5 8Zm3.5 3V6.5a3.5 3.5 0 0 1 7 0V11' },
+  { href: '/plaza', label: '廣場', path: 'M5 6.5A2.5 2.5 0 0 1 7.5 4h9A2.5 2.5 0 0 1 19 6.5v7a2.5 2.5 0 0 1-2.5 2.5H9l-4.5 4v-4A2.5 2.5 0 0 1 5 13.5v-7Z' },
+  { href: '/growth', label: '成長', path: 'M5 19.5 10 12l3.5 3L19 7.5M14.5 7.5H19V12' },
+  { href: '/dao', label: '治理', path: 'M12 4 5 7v5c0 4.5 3 7 7 8.5C16 19 19 16.5 19 12V7l-7-3Zm-2.5 7.5 2 2 3.5-4' },
+  { href: '/my', label: '我的', path: 'M12 12.5a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-7 8a7.5 7.5 0 0 1 14 0' },
+];
+
+export function BottomNav() {
+  const pathname = usePathname() || '/';
+  return (
+    <nav className="bottom-nav" aria-label="主導覽">
+      {BOTTOM.map((n) => (
+        <a key={n.href} href={n.href} className={isOn(pathname, n.href) ? 'on' : undefined} aria-current={isOn(pathname, n.href) ? 'page' : undefined}>
+          <span className="ico" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={n.path} /></svg>
+          </span>
+          {n.label}
+        </a>
+      ))}
+    </nav>
   );
 }

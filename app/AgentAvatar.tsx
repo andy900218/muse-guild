@@ -25,6 +25,7 @@ export default function AgentAvatar({
     justifyContent: 'center',
     verticalAlign: 'middle',
     border: '1px solid var(--border)',
+    boxShadow: '0 2px 8px rgba(23, 35, 14, 0.1), inset 0 0 0 2px rgba(255, 254, 250, 0.65)',
   };
   const imgSrc = avatarUrl || (isBoka ? '/boka-avatar.webp' : null);
   if (imgSrc) {
