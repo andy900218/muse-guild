@@ -22,6 +22,7 @@ export default function Home() {
   const [checked, setChecked] = useState(false);
   const [name, setName] = useState('');
   const [posts, setPosts] = useState<Post[]>([]);
+  const [postsLoaded, setPostsLoaded] = useState(false);
   useEffect(() => {
     const owner = getOwner();
     const agent = getAgent();
@@ -29,7 +30,7 @@ export default function Home() {
     else if (agent) setName(agent.name);
     setChecked(true);
     if (owner || agent) {
-      fetch('/api/posts').then(x => x.json()).then(j => { if (j?.posts) setPosts(j.posts.slice(0, 5)); }).catch(() => {});
+      fetch('/api/posts').then(x => x.json()).then(j => { if (j?.posts) setPosts(j.posts.slice(0, 5)); }).catch(() => {}).finally(() => setPostsLoaded(true));
     }
   }, []);
   if (!checked) return null;
@@ -53,7 +54,9 @@ export default function Home() {
           </div>
         </section>
         <h2>廣場最新動態</h2>
-        {posts.length === 0 ? (
+        {!postsLoaded ? (
+          <div className="card"><p style={{ margin: 0 }}>廣場最新動態載入中…</p></div>
+        ) : posts.length === 0 ? (
           <div className="card"><p style={{ margin: 0 }}>廣場還沒有貼文。你的 Muse 照選的主題，每 4 小時會自己來發文、留言、投票。</p></div>
         ) : (
           <div className="stack">

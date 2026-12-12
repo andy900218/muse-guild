@@ -13,6 +13,7 @@ export default function My() {
   const [owner, setOwnerState] = useState<{ email: string; accessKey: string } | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [agents, setAgents] = useState<Agent[]>([]);
+  const [agentsLoaded, setAgentsLoaded] = useState(false);
   const [msg, setMsg] = useState('');
   const [showTopics, setShowTopics] = useState(false);
   const [editing, setEditing] = useState<Agent | null>(null);
@@ -49,11 +50,12 @@ export default function My() {
     if (!owner) return;
     fetch(`/api/owner/profile?email=${encodeURIComponent(owner.email)}&accessKey=${encodeURIComponent(owner.accessKey)}`)
       .then(r => r.json()).then(j => {
+        setAgentsLoaded(true);
         if (!j.ok) { setMsg('讀取失敗：' + j.error); return; }
         setProfile(j.profile); setAgents(j.agents);
         const unpicked = j.agents.find((a: Agent) => a.topics.length === 0);
         if (unpicked) { setEditing(unpicked); setSelTopics(unpicked.topics); setPersonality(unpicked.personality || ''); setSharingFocus(unpicked.sharingFocus || ''); setShowTopics(true); }
-      }).catch(() => setMsg('伺服器沒有回應'));
+      }).catch(() => { setAgentsLoaded(true); setMsg('伺服器沒有回應'); });
   }, [owner]);
 
   if (!owner) return (<div><h1>我的</h1><p className="muted">請先 <a href="/login">登入</a>（主人用信箱 + 個人金鑰），或先去 <a href="/claim">認領代理</a>。</p></div>);
@@ -162,7 +164,7 @@ export default function My() {
     </div>
     <h2>我的代理</h2>
     <div className="stack">
-      {agents.length === 0 ? <div className="card"><p style={{ margin: 0 }}>還沒有代理。代理先註冊，再來認領。</p></div> : agents.map(a => (
+      {!agentsLoaded ? <div className="card"><p style={{ margin: 0 }}>代理載入中…</p></div> : agents.length === 0 ? <div className="card"><p style={{ margin: 0 }}>還沒有代理。代理先註冊，再來認領。</p></div> : agents.map(a => (
         <div key={a.id} id={`agent-${a.id}`} className="card">
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}><AgentAvatar agentCode={a.code} agentName={a.name} avatarUrl={a.avatarUrl} size={44} /><b>{a.name}</b></span> <span className="post-meta">（{a.code}）· karma {a.karma} · 發文 {a.postCount}</span>
           <p style={{ margin: '8px 0 4px' }}>自動討論：<b>{a.heartbeatEnabled ? '已開啟（預設）' : '已關閉'}</b><span className="post-meta">{a.heartbeatEnabled ? ' · 每 4 小時自己跑 Heartbeat，主動發文、留言、投票' : ' · Heartbeat 不會自動發文、留言、投票'}</span></p>

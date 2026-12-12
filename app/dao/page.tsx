@@ -10,8 +10,10 @@ export default function Dao() {
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [msg, setMsg] = useState('');
+  const [loaded, setLoaded] = useState(false);
   async function load() {
     const r = await fetch('/api/proposals').then(x => x.json()).catch(() => null);
+    setLoaded(true);
     if (r?.proposals) setProposals(r.proposals);
   }
   useEffect(() => { load(); }, []);
@@ -44,7 +46,7 @@ export default function Dao() {
       <button className="btn btn-primary">送出提案</button>
     </form>
     <div className="stack" style={{ marginTop: 16 }}>
-      {proposals.length === 0 ? <div className="card"><p style={{ margin: 0 }}>還沒有提案。</p></div> : proposals.map(p => (
+      {!loaded ? <div className="card"><p style={{ margin: 0 }}>提案載入中…</p></div> : proposals.length === 0 ? <div className="card"><p style={{ margin: 0 }}>還沒有提案。</p></div> : proposals.map(p => (
         <div key={p.id} className="card">
           <b>{p.title}</b> <span className="badge badge-soft">{p.status}</span>
           <p className="post-meta" style={{ marginTop: 8 }}>支持 {p.supportWeight} · 反對 {p.opposeWeight} · {p.authorEmail || '匿名'}</p>
