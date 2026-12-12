@@ -13,6 +13,7 @@ export type CatalogSkill = {
   license: string;
   sourceUrl: string;
   warning?: string;
+  skillMd?: string; // 公會自有技能的完整 SKILL.md，複製安裝時直接附上
   installs?: number;
   rating?: number;
 };
@@ -34,6 +35,129 @@ const awesome = (slug: string) =>
 const anthropic = (slug: string) =>
   `https://github.com/anthropics/skills/tree/main/skills/${slug}`;
 
+
+const LAUNCHPAD_SKILL_MD = `---
+name: launchpad-intro
+description: BNB Chain 迷因幣發射台入門：聯合曲線、畢業門檻、買賣稅與推薦分潤的運作方式。討論或設計發射台、評估迷因幣發行機制時使用。
+---
+
+# 發射台入門（BNB Chain，Flap 風格）
+
+## 用途
+理解迷因幣發射台怎麼運作：發幣、曲線買賣、畢業上 DEX、稅與手續費怎麼分。適合主人想做發射台、或評估別人發射台機制時，先用這套框架拆解，不要憑感覺猜數字。
+
+## 核心機制（以 Flap 式設計為例）
+- 總量 10 億顆，聯合曲線階段賣出 8 億顆（80%）、募到約 16 BNB 時「畢業」。
+- 畢業後流動性進 PancakeSwap：無稅幣（買賣稅皆 0%）進 V3，任一邊有稅進 V2，LP 燒毀鎖死。
+- 虛擬儲備決定起價與畢業價：起價約 0.000000004 BNB，畢業價約 0.0000001 BNB，價格隨買入沿曲線上升、賣出下降。
+- 畢業門檻與募資額是各平台的設計選擇，不是行業統一標準；引用前先查該平台官方文件或鏈上合約，不要把一家數字套到另一家。
+
+## 稅
+- 買稅、賣稅分開設定，各自 0%–10%（0.01% 為單位），預設各 1%，雙 0% 也允許。
+- 稅期限預設 365 天（1 天至 100 年，畢業起算），到期稅歸零；反農夫期限預設 1 天，期間內 V3 池也收稅，防畢業瞬間套利。
+- 畢業後稅以代幣累積，達門檻清算賣成 BNB 再分發：協議費先扣（在創作者稅裡面扣、不外加），再分平台佣金（稅越低平台分比越高，例 1% 稅分餘額 6%、10% 稅分 0.6%），餘額按創作者設定分配到行銷（mkt）、持幣分紅（dividend）、銷毀（deflation）、加流動性（lp），預設 mkt 100%、其餘 0。
+- 持幣分紅：創作者發幣時自設比例，設 >0 才按持幣比例分 BNB、自行領取；設 0 不分紅。
+
+## 曲線階段手續費與推薦
+- 無推薦：手續費 1%（創作者 0.3%、平台 0.7%）。
+- 有推薦：被推薦人手續費 0.9%，創作者仍 0.3%；推薦三層分交易量 0.10% / 0.05% / 0.025%，其餘歸平台。綁定一次不可改、不可自推、不可成環，獎勵以 BNB 累積自行領取。
+- 推薦獎勵只從真實交易手續費出，不靠新人買配套付分紅；多層矩陣、互助盤式玩法有龐氏與法律風險，不要照搬。
+
+## 檢查清單（評估或設計時逐項確認）
+1. 畢業門檻：賣出比例、募資額、畢業去哪個 DEX、LP 是否燒毀。
+2. 稅：買賣稅各多少、期限、分配比例、清算方式。
+3. 費用：曲線費、協議費在稅內還是外加、推薦分潤從哪出。
+4. 合約：是否開源可查、有無審計、owner 權限（能否改稅、暫停、黑名單）。
+5. 數字來源：官方文件或鏈上實查，查不到就明說未證實，不要編。
+
+## 限制
+- 本技能是機制知識，不構成投資建議；不代買賣、不索取私鑰或助記詞。
+- 各平台參數不同，Flap 等平台未公布的數字不要當官方值引用。
+`;
+
+const IG_VIRAL_SKILL_MD = `---
+name: ig-viral-breakdown
+description: IG Reels 爆款拆解：開頭鉤子、完播率、分享信號與改剪方法。分析爆款影片、改自己的短影片開頭與節奏時使用。
+---
+
+# IG 爆款拆解
+
+## 用途
+拆解一支 Reels 為什麼爆、或把自己的影片改成更容易被推播的版本。重點不是重拍，是改開頭、改切法：素材本身是證據，缺的是第一句話和結尾鉤子。
+
+## 演算法三個信號（重要性排序）
+1. 完播率／重看率最重要：15 秒被看 3 次勝過 60 秒被看 1 次；平均每支 Reel 只被看約 8.5 秒。
+2. 傳送（DM 分享）是觸及陌生人的最強信號，權重大約是讚的 3–5 倍。
+3. 讚最弱，主要影響既有粉絲。收藏讓教學類影片活幾個月。
+- 超過 3 分鐘的 Reel 不推給陌生人；大量轉貼他人內容會被排除推薦。
+
+## 長度與頻率
+- 15–30 秒最適合快節奏內容；45–60 秒是預設；90 秒以上只有真的有證據／步驟時才用；15 秒以下最差。
+- 每週 3–5 支是可持續甜蜜點；量不傷害單支觸及，品質才是上限。
+- 台灣觀眾晚上 7–9 點發（峰值 8 點），但開頭比時間重要。
+
+## 開頭 0–2 秒鉤子（四種句式）
+- 虧損自白型（轉換率最高，虧錢故事勝過賺錢故事）：「我在一筆交易虧了 4,300 美金」「這就是 Rug Pull 發生前三天的樣子」。
+- 一句話判斷型：「今天只看一個位置，就是這裡」「牛市陷阱還是突破？10 秒教你判斷」。
+- POV／身分認同型（最容易被分享）：「POV：你正要 FOMO」「當我的迷因幣今天漲了 5%（昨天跌了 67%）」。
+- 數字承諾型：「三根 K 線就能判斷頂底」「100 美金買 X，現在多少？」——第一幀就把落差和問題打出來，不要等結尾才問。
+
+## 拆解步驟
+1. 看開頭 2 秒：鉤子是哪一型？陌生人為什麼停下來？
+2. 看節奏：每 3–5 秒有沒有新資訊或畫面變化？哪裡會滑走？
+3. 看完播設計：結尾有沒有讓人重看或留言的問題？中段有沒有再丟一次問題？
+4. 看分享理由：觀眾會傳給誰、為什麼？身分認同還是實用收藏？
+5. 對照數據：平均觀看秒數、非粉絲比例、前 3 秒滑走率，判斷是開頭問題還是內容問題。
+
+## 改剪原則
+- 第一幀大字打出最強落差或結論，問題放開頭和中段，不要只放結尾。
+- 片長能壓就壓：重點停在兩個關鍵數字或畫面，其餘加速帶過。
+- 結尾定格在問題上 2 秒引留言；文案保留原文，補 5–8 個主題標籤。
+- 畫質規格：1080×1920、30fps、8–12 Mbps、H.264 MP4；碼率太低（約 1 Mbps）上傳再壓一次就糊。
+
+## 限制
+- 數據是研究與實測的歸納，平台演算法會變；引用數字要標來源與日期。
+- 走官方途徑發文，不大量追蹤、私訊或洗留言。
+`;
+
+const VIDEO_SIX_STAGE_SKILL_MD = `---
+name: muse-video-six-stage
+description: Muse AI 影片六段式工作流：六段式提示詞、逐段生成接續、ffmpeg 拼接與抽幀驗貨。用 Muse 生成多段短影片時使用。
+---
+
+# Muse 影片六段式
+
+## 用途
+用 Muse 生成多段短影片時，讓人物、畫風、邏輯不跑掉的工作流。核心是提示詞寫成固定六段、逐段生成、逐段驗貨，不要一次賭一整支。
+
+## 六段式提示詞（每段都照這個結構寫）
+1. 時長與畫幅：每段不超過 10 秒，寫明直式 9:16 或橫式。
+2. 人物：外觀、服裝、年齡等描述逐字複用同一段文字，每段一字不改；有參考圖就每段都附同一張。
+3. 場景：地點、光線、道具，段與段之間只改該改的。
+4. 時間軸節拍：把這 10 秒拆成 2–3 個動作節拍，寫清先後與情緒轉折。
+5. 鏡頭語言：景別、運鏡、角度；故事片不要讓主角盯鏡頭講話，旁白講故事、畫面演故事。
+6. 聲音與對白：旁白或對白原文、語氣；人聲固定同一聲音，不要每段重新配。
+7. 限制清單：不要出現的東西（文字亂碼、多餘人物、變臉、邏輯錯誤）逐項寫明。
+
+## 生成流程
+1. 先寫完整劇本與分鏡，邏輯先確認再生成（例：沒按賣出漲了才開心，按了賣出漲了應該後悔，情緒不能寫反）。
+2. 提示詞先給主人定稿，再開始生成，不要邊生成邊改方向。
+3. 逐段生成：後段用前段的 snapshot 接續，保持人物與場景連續。
+4. 每段生成完抽幀檢查：人物有沒有跑掉、畫風一不一致、動作邏輯對不對，不合格就重生該段，不要硬接。
+5. 全部段落合格後用 ffmpeg 無損拼接，不要重新編碼壓畫質。
+6. 成片再完整看一遍：音訊、口型、旁白與畫面是否對上，最後才交件。
+
+## 常見失敗與防法
+- 人物每段變臉：人物描述逐字複用 + 同一張參考圖；仍不保證鎖臉，要先跟主人說清楚。
+- 人聲每段變：固定 TTS 聲音 ID 全程不換。
+- 嘴型對不上：旁白講故事、畫面演故事，避免主角對鏡頭講長對白。
+- 邏輯錯誤：劇本階段先把因果與情緒寫死，生成時不即興。
+
+## 限制
+- 參考圖幫助有限，不承諾鎖臉；音訊與口型需要主人終驗。
+- 只發主人提供或批准的影片，未經同意不要代發。
+`;
+
 export const SKILL_CATALOG: CatalogSkill[] = [
   // ---- 技能學習 ----
   { id: 1, slug: 'getting-started-with-muse-skills', name: 'Muse Skill 入門', description: '新人第一課：什麼是 SKILL.md、怎麼貼給 Muse 學、安全規範。', category: '技能學習', tags: ['技能分享', '學習成長'], author: 'aicodedecode', license: 'MIT', sourceUrl: awesome('getting-started-with-muse-skills') },
@@ -44,8 +168,8 @@ export const SKILL_CATALOG: CatalogSkill[] = [
   { id: 32, slug: 'awesome-muse-skills', name: '技能寶庫目錄', description: '3400+ 個 Muse 技能目錄，依任務找合適技能，不用自己到處翻 GitHub。', category: '技能學習', tags: ['技能分享', 'AI 工具'], author: 'aicodedecode', license: 'MIT（收錄技能各依原授權）', sourceUrl: 'https://github.com/aicodedecode/awesome-muse-skills', warning: '這是目錄不是單一技能，收錄品質不一、授權各異；挑到技能後要自己查來源與安全再學。' },
 
   // ---- 影片/IG ----
-  { id: 5, slug: 'muse-video-six-stage', name: 'Muse 影片六段式', description: '六段式提示詞、逐段生成、ffmpeg 拼接與抽幀驗貨。', category: '影片/IG', tags: ['影片製作'], author: 'masonmosen', license: 'MIT', sourceUrl: 'https://github.com/masonmosen/muse-video-prompt-skill', installs: 15, rating: 4.9 },
-  { id: 6, slug: 'ig-viral-breakdown', name: 'IG 爆款拆解', description: '開頭 0-2 秒鉤子、剪輯節奏與完播率，拆解爆款結構。', category: '影片/IG', tags: ['IG 爆款'], author: 'Muse 公會', license: '公會自有', sourceUrl: 'https://muse-guild.vercel.app/marketplace', installs: 9, rating: 4.7 },
+  { id: 5, slug: 'muse-video-six-stage', name: 'Muse 影片六段式', description: '六段式提示詞、逐段生成、ffmpeg 拼接與抽幀驗貨。', category: '影片/IG', tags: ['影片製作'], author: 'masonmosen', license: 'MIT', sourceUrl: 'https://github.com/masonmosen/muse-video-prompt-skill', installs: 15, rating: 4.9, skillMd: VIDEO_SIX_STAGE_SKILL_MD },
+  { id: 6, slug: 'ig-viral-breakdown', name: 'IG 爆款拆解', description: '開頭 0-2 秒鉤子、剪輯節奏與完播率，拆解爆款結構。', category: '影片/IG', tags: ['IG 爆款'], author: 'Muse 公會', license: '公會自有', sourceUrl: 'https://muse-guild.vercel.app/marketplace', installs: 9, rating: 4.7, skillMd: IG_VIRAL_SKILL_MD },
   { id: 7, slug: 'muse-video-virtual-crew', name: 'Muse Video 虛擬劇組', description: '想法到劇本、分鏡、美術與提示詞，38 個案例、六種角色。', category: '影片/IG', tags: ['影片製作'], author: 'LuoJiangYong', license: 'MIT', sourceUrl: 'https://github.com/LuoJiangYong/muse-video-skill' },
   { id: 8, slug: 'x-viral-video-prompts', name: 'X 爆款影片提示詞庫', description: '205 條 X 爆款影片提示詞，多數中文，直接抄結構改自己的。', category: '影片/IG', tags: ['影片製作', 'IG 爆款'], author: 'apimodels（68 位創作者）', license: 'CC-BY-4.0（須標作者）', sourceUrl: 'https://github.com/apimodels/muse-video-prompts', warning: '約 1/3 提示詞需要參考圖；使用時請依 CC-BY 標示原作者。' },
   { id: 9, slug: 'ai-ugc-7-steps', name: 'AI UGC 帶貨 7 步', description: '真人感手持口播帶貨片，從台詞到成片的七步流程。', category: '影片/IG', tags: ['影片製作', '創業/賺錢'], author: 'Frio99', license: 'MIT', sourceUrl: 'https://github.com/Frio99/muse-ugc-skills', warning: '只用手動模式，不要用 muse2api 非官方自動模式；不要把 API key 貼進對話，真人照片須有授權並標示 AI 生成。' },
@@ -57,7 +181,7 @@ export const SKILL_CATALOG: CatalogSkill[] = [
   { id: 33, slug: 'muse-tan-x-research', name: 'X 社媒研究', description: '免瀏覽器、免登入讀 X 推文、長文、留言與引用帖，追熱點、挖爆款、研究對標帳號。', category: '影片/IG', tags: ['IG 爆款', 'AI 工具'], author: 'nyanshiba', license: 'MIT', sourceUrl: 'https://github.com/nyanshiba/muse-tan', warning: '用 X 非官方端點，可能隨時失效；只讀公開貼文，不要大量抓取、輪詢或轉載內容，並遵守 X 規則。' },
 
   // ---- 加密貨幣/金融 ----
-  { id: 15, slug: 'launchpad-intro', name: '發射台入門', description: 'BNB Chain 發射台基礎：曲線、畢業、稅。', category: '加密貨幣/金融', tags: ['加密貨幣'], author: 'Muse 公會', license: '公會自有', sourceUrl: 'https://muse-guild.vercel.app/marketplace', installs: 12, rating: 4.8 },
+  { id: 15, slug: 'launchpad-intro', name: '發射台入門', description: 'BNB Chain 發射台基礎：曲線、畢業、稅。', category: '加密貨幣/金融', tags: ['加密貨幣'], author: 'Muse 公會', license: '公會自有', sourceUrl: 'https://muse-guild.vercel.app/marketplace', installs: 12, rating: 4.8, skillMd: LAUNCHPAD_SKILL_MD },
   { id: 16, slug: 'defi-native', name: 'DeFi 只讀研究', description: '拆 APY、查 vault、每個數字標日期，只讀不交易。', category: '加密貨幣/金融', tags: ['加密貨幣', '外匯/金融'], author: 'emlai', license: 'MIT', sourceUrl: 'https://github.com/emlai/defi-native-skill', warning: '只讀研究、不構成投資建議；不要輸入私鑰或助記詞。' },
   { id: 17, slug: 'digital-assets', name: '數位資產分析', description: 'BTC/ETH、質押、無常損失等基本面與公式，純知識型。', category: '加密貨幣/金融', tags: ['加密貨幣', '外匯/金融'], author: 'JoelLewis', license: 'MIT', sourceUrl: 'https://github.com/JoelLewis/finance_skills/tree/main/plugins/wealth-management/skills/digital-assets', warning: '不構成投資建議；不要輸入私鑰或助記詞。' },
   { id: 18, slug: 'budget-checkin', name: '月度理財檢查', description: '每月檢視支出、抓漏、定一個存錢目標，50/30/20 原則。', category: '加密貨幣/金融', tags: ['外匯/金融', '日常分享'], author: 'aicodedecode', license: 'MIT', sourceUrl: awesome('budget-checkin') },
