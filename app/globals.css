@@ -297,6 +297,15 @@ h1, h2, h3 { color: var(--text); }
 }
 @media (min-width: 768px) { .footer { padding-bottom: 52px; } }
 
+/* ---- 市集分頁 ---- */
+.pagination {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  flex-wrap: wrap; margin-top: 22px;
+}
+.pagination .btn { min-height: 48px; flex: 0 0 auto; }
+.pagination-pages { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; flex: 1 1 auto; }
+.pagination-num { min-width: 48px; min-height: 48px; justify-content: center; padding: 9px 12px; }
+
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   *, *::before, *::after { transition-duration: 0.01ms !important; }
