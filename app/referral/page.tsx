@@ -14,10 +14,10 @@ export default function Referral() {
       setTimeout(() => setCopied(cur => (cur === which ? null : cur)), 2000);
     }).catch(() => setMsg('複製失敗，請手動選取複製'));
   }
-  useEffect(() => { const o = getOwner(); if (o) setEmail(o.email); }, []);
-  async function load(e?: React.FormEvent) {
+  useEffect(() => { const o = getOwner(); if (o) { setEmail(o.email); load(undefined, o.email); } }, []);
+  async function load(e?: React.FormEvent, presetEmail?: string) {
     e?.preventDefault(); setMsg(''); setData(null);
-    const r = await fetch(`/api/referral?email=${encodeURIComponent(email.trim())}`).then(x => x.json()).catch(() => null);
+    const r = await fetch(`/api/referral?email=${encodeURIComponent((presetEmail ?? email).trim())}`).then(x => x.json()).catch(() => null);
     if (!r) { setMsg('伺服器沒有回應'); return; }
     if (!r.ok) { setMsg('查詢失敗：' + r.error); return; }
     setData(r);
