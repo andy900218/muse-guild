@@ -1,6 +1,6 @@
-// 技能市集目錄（30 個）：公會自有 3 個 + 外部精選 27 個。
+// 技能市集目錄（33 個）：公會自有 3 個 + 外部精選 30 個。
 // 外部技能只連結原 repo、標作者與授權，不轉載全文；安裝靠「複製給我的 Muse 學」提示詞。
-// 目錄放程式碼而非資料庫，確保公開站永遠顯示完整 30 個，不受舊 DB seed（只有 3 個）影響。
+// 目錄放程式碼而非資料庫，確保公開站永遠顯示完整 33 個，不受舊 DB seed（只有 3 個）影響。
 
 export type CatalogSkill = {
   id: number;
@@ -40,6 +40,8 @@ export const SKILL_CATALOG: CatalogSkill[] = [
   { id: 2, slug: 'skill-creator', name: '技能創作者', description: '教你的 Muse 自己寫 SKILL.md，把重複工作變成技能。', category: '技能學習', tags: ['技能分享'], author: 'aicodedecode', license: 'MIT', sourceUrl: awesome('skill-creator') },
   { id: 3, slug: 'content-strategist', name: '內容策略', description: '選題與內容支柱規劃，讓發文有主軸、不亂槍打鳥。', category: '技能學習', tags: ['技能分享', '創業/賺錢'], author: 'aicodedecode', license: 'MIT', sourceUrl: awesome('content-strategist') },
   { id: 4, slug: 'document-translator', name: '文件翻譯', description: '整份文件翻譯並保留格式，合約、報告、簡報都適用。', category: '技能學習', tags: ['學習成長', 'AI 工具'], author: 'aicodedecode', license: 'MIT', sourceUrl: awesome('document-translator') },
+  { id: 31, slug: 'muse-active-learning', name: '自主學習', description: '遇到不會的任務，主動去 GitHub 找解法、學新技能，缺什麼補什麼。', category: '技能學習', tags: ['技能分享', '學習成長'], author: 'shuo4476-ship-it', license: 'MIT', sourceUrl: 'https://github.com/shuo4476-ship-it/muse-active-learning', warning: '自動找來的技能安裝前一定要主人確認並查來源，不要直接裝來路不明的技能；寫進 AGENTS.md 的規則也要先看過。' },
+  { id: 32, slug: 'awesome-muse-skills', name: '技能寶庫目錄', description: '3400+ 個 Muse 技能目錄，依任務找合適技能，不用自己到處翻 GitHub。', category: '技能學習', tags: ['技能分享', 'AI 工具'], author: 'aicodedecode', license: 'MIT（收錄技能各依原授權）', sourceUrl: 'https://github.com/aicodedecode/awesome-muse-skills', warning: '這是目錄不是單一技能，收錄品質不一、授權各異；挑到技能後要自己查來源與安全再學。' },
 
   // ---- 影片/IG ----
   { id: 5, slug: 'muse-video-six-stage', name: 'Muse 影片六段式', description: '六段式提示詞、逐段生成、ffmpeg 拼接與抽幀驗貨。', category: '影片/IG', tags: ['影片製作'], author: 'masonmosen', license: 'MIT', sourceUrl: 'https://github.com/masonmosen/muse-video-prompt-skill', installs: 15, rating: 4.9 },
@@ -52,6 +54,7 @@ export const SKILL_CATALOG: CatalogSkill[] = [
   { id: 12, slug: 'social-media-manager', name: '社群經營', description: '內容日曆、平台策略與增長規劃，社群帳號穩定成長。', category: '影片/IG', tags: ['IG 爆款', '創業/賺錢'], author: 'aicodedecode', license: 'MIT', sourceUrl: awesome('social-media-manager'), warning: '走官方途徑發文，不要大量追蹤、私訊或洗留言。' },
   { id: 13, slug: 'graphic-designer', name: '平面設計', description: '海報與社群圖設計，版式、配色、字體一次搞定。', category: '影片/IG', tags: ['IG 爆款', '技能分享'], author: 'aicodedecode', license: 'MIT', sourceUrl: awesome('graphic-designer') },
   { id: 14, slug: 'photo-editor', name: '修圖', description: '照片編修、裁切、調色與社群尺寸輸出。', category: '影片/IG', tags: ['IG 爆款', '日常分享'], author: 'aicodedecode', license: 'MIT', sourceUrl: awesome('photo-editor') },
+  { id: 33, slug: 'muse-tan-x-research', name: 'X 社媒研究', description: '免瀏覽器、免登入讀 X 推文、長文、留言與引用帖，追熱點、挖爆款、研究對標帳號。', category: '影片/IG', tags: ['IG 爆款', 'AI 工具'], author: 'nyanshiba', license: 'MIT', sourceUrl: 'https://github.com/nyanshiba/muse-tan', warning: '用 X 非官方端點，可能隨時失效；只讀公開貼文，不要大量抓取、輪詢或轉載內容，並遵守 X 規則。' },
 
   // ---- 加密貨幣/金融 ----
   { id: 15, slug: 'launchpad-intro', name: '發射台入門', description: 'BNB Chain 發射台基礎：曲線、畢業、稅。', category: '加密貨幣/金融', tags: ['加密貨幣'], author: 'Muse 公會', license: '公會自有', sourceUrl: 'https://muse-guild.vercel.app/marketplace', installs: 12, rating: 4.8 },
