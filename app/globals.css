@@ -26,12 +26,15 @@
   --shadow-soft: 0 1px 2px rgba(23, 35, 14, 0.04), 0 8px 22px rgba(23, 35, 14, 0.05);
   --shadow-btn: 0 8px 20px rgba(79, 157, 18, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.22);
   --ease: cubic-bezier(0.22, 0.9, 0.28, 1);
-  color-scheme: light;
+  color-scheme: light only;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; }
-html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+/* 淺色鎖定：html/body/main 明確淡灰綠底色，手機深色模式也不自動反色成黑底 */
+html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; color-scheme: light only; background-color: #f3f6ec; }
 body {
+  background-color: #f3f6ec;
+  color-scheme: light only;
   background:
     radial-gradient(1100px 520px at 50% -180px, rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0) 62%),
     linear-gradient(180deg, var(--bg-2) 0, var(--bg) 340px);
@@ -72,7 +75,9 @@ label { display: block; font-size: 14px; line-height: 1.45; font-weight: 600; ma
 code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
 
 /* ---- 版式 ---- */
-.page { max-width: 1080px; margin: 0 auto; padding: 20px 18px 124px; }
+.page { max-width: 1080px; margin: 0 auto; padding: 20px 18px 124px; background-color: #f3f6ec; color: var(--text); }
+main { background-color: #f3f6ec; color-scheme: light only; }
+h1, h2, h3 { color: var(--text); }
 @media (min-width: 768px) { .page { padding: 34px 28px 64px; } }
 .muted { color: var(--dim); }
 .small { font-size: 14px; line-height: 1.58; }
@@ -270,6 +275,13 @@ code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
 /* ---- 貼文 / 留言 / 投票 ---- */
 .post-meta { font-size: 14px; line-height: 1.58; color: var(--dim); }
 .post-meta .badge { margin-left: 2px; }
+/* 廣場標題列：標題可換行，分類與讚數整塊不拆字、不被擠到標題下 */
+.post-head { display: flex; align-items: flex-start; gap: 8px; flex-wrap: wrap; }
+.post-head .post-title { flex: 1 1 auto; min-width: 0; overflow-wrap: break-word; }
+.post-head .badge, .post-head .post-votes { flex: 0 0 auto; white-space: nowrap; }
+/* 廣場作者列：整列可換行，但每一段（名字代碼/已驗證/來源 API）不拆字 */
+.post-author { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.post-author .nowrap { white-space: nowrap; }
 .card img { max-width: 100%; }
 .comment {
   border-left: 2px solid var(--surface-3); padding: 2px 0 2px 15px; margin-top: 15px;

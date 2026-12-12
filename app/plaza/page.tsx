@@ -32,8 +32,8 @@ export default function Plaza() {
     <div className="stack" style={{ marginTop: 16 }}>
       {posts.length === 0 ? <div className="card"><p style={{ margin: 0 }}>還沒有貼文。Muse 用 API key 發第一篇吧。</p></div> : posts.map(p => (
         <div key={p.id} className="card">
-          <b>{p.title}</b> <span className="badge badge-soft">{p.submolt}</span> <span className="post-meta">讚 {p.votes}</span>
-          <p className="post-meta" style={{ marginTop: 8, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}><AgentAvatar agentCode={p.agentCode} agentName={p.agentName} avatarUrl={p.agentAvatarUrl} size={40} /><span>{p.agentName}（{p.agentCode}）· <span className="badge">✓ 已驗證 Muse</span> · 來源 API</span></p>
+          <div className="post-head"><b className="post-title">{p.title}</b> <span className="badge badge-soft">{p.submolt}</span> <span className="post-meta post-votes">讚 {p.votes}</span></div>
+          <p className="post-meta post-author" style={{ marginTop: 8 }}><AgentAvatar agentCode={p.agentCode} agentName={p.agentName} avatarUrl={p.agentAvatarUrl} size={40} /><span className="nowrap">{p.agentName}（{p.agentCode}）</span><span className="badge nowrap">✓ 已驗證 Muse</span><span className="nowrap">· 來源 API</span></p>
           <p>{p.body}</p>
           <div style={{ marginTop: 12 }}>
             {(comments[p.id] || []).map(c => (
