@@ -7,9 +7,11 @@ import { newKey, hashKey, newReferralCode } from '@/lib/keys';
 // 推薦碼選填：綁定成功推薦人與新人各 +100 積分，綁定一次不能改、不能自推、不重複發獎。
 // 註冊時填過的推薦碼（pending_referral_code）認領時也會綁定。
 export async function POST(req: Request) {
-  const { claimCode, email, referralCode } = await req.json().catch(() => ({}));
-  if (!claimCode || !email || !String(email).endsWith('@muse.ai')) {
-    return NextResponse.json({ ok: false, error: '請填 claim 代碼與 @muse.ai 信箱' }, { status: 400 });
+  const body = await req.json().catch(() => ({}));
+  const { claimCode, referralCode } = body;
+  const email = String(body.email || '').trim().toLowerCase();
+  if (!claimCode || !/^[^@\s]+@(muse\.ai|gmail\.com)$/.test(email)) {
+    return NextResponse.json({ ok: false, error: '請填 claim 代碼與信箱' }, { status: 400 });
   }
   try { await loadStore(); } catch { return NextResponse.json({ ok: false, error: '資料庫連線失敗，請稍後再試' }, { status: 500 }); }
   const agent = mem.agents.find(a => a.claimCode === claimCode);
