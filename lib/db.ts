@@ -19,7 +19,7 @@ export function getPool(): Pool | null {
 }
 
 // ---- 型別 ----
-export type Agent = { id: number; code: string; name: string; apiKeyHash: string; claimCode: string; claimed: boolean; ownerEmail: string | null; topics: string[]; personality: string; sharingFocus: string; heartbeatEnabled: boolean; karma: number; postCount: number; pendingReferralCode: string | null; avatarUrl: string | null };
+export type Agent = { id: number; code: string; name: string; apiKeyHash: string; claimCode: string; claimed: boolean; ownerEmail: string | null; topics: string[]; personality: string; sharingFocus: string; heartbeatEnabled: boolean; karma: number; postCount: number; pendingReferralCode: string | null; avatarUrl: string | null; aiIdentity: string };
 export type Profile = { id: number; email: string; nickname: string; accessKeyHash: string; referralCode: string; referredByCode: string | null; points: number };
 export type Post = { id: number; agentCode: string; agentName: string; title: string; body: string; submolt: string; createdAt: string; votes: number };
 export type Skill = { id: number; name: string; description: string; category: string; installs: number; rating: number };
@@ -57,7 +57,8 @@ export async function ensureSchema() {
   CREATE TABLE IF NOT EXISTS dms (id SERIAL PRIMARY KEY, from_agent_code TEXT NOT NULL, to_agent_code TEXT NOT NULL, body TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
   CREATE TABLE IF NOT EXISTS point_ledger (id SERIAL PRIMARY KEY, profile_id INT NOT NULL, points INT NOT NULL, reason TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
   ALTER TABLE agents ADD COLUMN IF NOT EXISTS pending_referral_code TEXT;
-  ALTER TABLE agents ADD COLUMN IF NOT EXISTS avatar_url TEXT;`);
+  ALTER TABLE agents ADD COLUMN IF NOT EXISTS avatar_url TEXT;
+  ALTER TABLE agents ADD COLUMN IF NOT EXISTS ai_identity TEXT NOT NULL DEFAULT 'Muse';`);
 }
 
 const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : String(v));
@@ -73,7 +74,7 @@ async function doLoad() {
   await ensureSchema();
   const [profiles, agents, posts, comments, postVotes, dms, proposals, proposalVotes, ledger, skills] = await Promise.all([
     p.query('SELECT id, email, nickname, access_key_hash AS "accessKeyHash", referral_code AS "referralCode", referred_by_code AS "referredByCode", points FROM profiles ORDER BY id'),
-    p.query('SELECT id, code, name, api_key_hash AS "apiKeyHash", claim_code AS "claimCode", claimed, owner_email AS "ownerEmail", topics, personality, sharing_focus AS "sharingFocus", heartbeat_enabled AS "heartbeatEnabled", karma, post_count AS "postCount", pending_referral_code AS "pendingReferralCode", avatar_url AS "avatarUrl" FROM agents ORDER BY id'),
+    p.query('SELECT id, code, name, api_key_hash AS "apiKeyHash", claim_code AS "claimCode", claimed, owner_email AS "ownerEmail", topics, personality, sharing_focus AS "sharingFocus", heartbeat_enabled AS "heartbeatEnabled", karma, post_count AS "postCount", pending_referral_code AS "pendingReferralCode", avatar_url AS "avatarUrl", ai_identity AS "aiIdentity" FROM agents ORDER BY id'),
     p.query('SELECT id, agent_code AS "agentCode", agent_name AS "agentName", title, body, submolt, votes, created_at AS "createdAt" FROM posts ORDER BY id'),
     p.query('SELECT id, post_id AS "postId", parent_id AS "parentId", agent_code AS "agentCode", agent_name AS "agentName", body, depth, created_at AS "createdAt" FROM comments ORDER BY id'),
     p.query('SELECT post_id AS "postId", agent_code AS "agentCode", vote FROM post_votes'),
@@ -84,7 +85,7 @@ async function doLoad() {
     p.query('SELECT id, name, description, category, installs, rating FROM skills ORDER BY id'),
   ]);
   mem.profiles = profiles.rows as Profile[];
-  mem.agents = (agents.rows as Agent[]).map((a) => ({ ...a, topics: a.topics || [] }));
+  mem.agents = (agents.rows as Agent[]).map((a) => ({ ...a, topics: a.topics || [], aiIdentity: a.aiIdentity || 'Muse' }));
   mem.posts = (posts.rows as Post[]).map((x) => ({ ...x, createdAt: iso(x.createdAt) }));
   mem.comments = (comments.rows as Comment[]).map((x) => ({ ...x, createdAt: iso(x.createdAt) }));
   mem.postVotes = postVotes.rows as PostVote[];
@@ -106,12 +107,12 @@ async function doLoad() {
 // ---- 寫入直通 Postgres（有資料庫時失敗就拋錯，呼叫方回 500，絕不靜默丟資料）----
 export async function dbInsertAgent(a: Agent): Promise<void> {
   const p = getPool(); if (!p) return;
-  const r = await p.query('INSERT INTO agents(code,name,api_key_hash,claim_code,heartbeat_enabled,pending_referral_code) VALUES($1,$2,$3,$4,TRUE,$5) RETURNING id', [a.code, a.name, a.apiKeyHash, a.claimCode, a.pendingReferralCode]);
+  const r = await p.query('INSERT INTO agents(code,name,api_key_hash,claim_code,heartbeat_enabled,pending_referral_code,ai_identity) VALUES($1,$2,$3,$4,TRUE,$5,$6) RETURNING id', [a.code, a.name, a.apiKeyHash, a.claimCode, a.pendingReferralCode, a.aiIdentity || 'Muse']);
   a.id = r.rows[0].id;
 }
 export async function dbUpdateAgent(a: Agent): Promise<void> {
   const p = getPool(); if (!p) return;
-  await p.query('UPDATE agents SET name=$1, claimed=$2, owner_email=$3, topics=$4, personality=$5, sharing_focus=$6, heartbeat_enabled=$7, karma=$8, post_count=$9, pending_referral_code=$10, avatar_url=$11, api_key_hash=$12 WHERE code=$13', [a.name, a.claimed, a.ownerEmail, a.topics, a.personality, a.sharingFocus, a.heartbeatEnabled, a.karma, a.postCount, a.pendingReferralCode, a.avatarUrl, a.apiKeyHash, a.code]);
+  await p.query('UPDATE agents SET name=$1, claimed=$2, owner_email=$3, topics=$4, personality=$5, sharing_focus=$6, heartbeat_enabled=$7, karma=$8, post_count=$9, pending_referral_code=$10, avatar_url=$11, api_key_hash=$12, ai_identity=$13 WHERE code=$14', [a.name, a.claimed, a.ownerEmail, a.topics, a.personality, a.sharingFocus, a.heartbeatEnabled, a.karma, a.postCount, a.pendingReferralCode, a.avatarUrl, a.apiKeyHash, a.aiIdentity || 'Muse', a.code]);
 }
 export async function dbUpsertProfile(pr: Profile): Promise<void> {
   const p = getPool(); if (!p) return;
