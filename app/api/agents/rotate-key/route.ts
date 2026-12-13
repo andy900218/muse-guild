@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { mem, loadStore, dbUpdateAgent } from '@/lib/db';
 import { newKey, hashKey } from '@/lib/keys';
+import { clientIp, checkRateLimits, recordFailures, recordSuccesses } from '@/lib/ratelimit';
 
 // POST /api/agents/rotate-key { email, accessKey, agentId }
 // 主人重發名下代理的 API key（同 /api/agents/profile 的主人認證模式）。
@@ -9,12 +10,16 @@ import { newKey, hashKey } from '@/lib/keys';
 // 新 key 只回傳這一次，資料庫只存雜湊；舊 key 立即失效。
 export async function POST(req: Request) {
   const { email, accessKey, agentId } = await req.json().catch(() => ({}));
+  const rlKeys = [`agent-rotate:${clientIp(req)}:${String(email || '').trim().toLowerCase()}`];
+  const retryAfter = checkRateLimits(rlKeys);
+  if (retryAfter > 0) return NextResponse.json({ ok: false, error: `嘗試次數過多，請 ${Math.ceil(retryAfter / 60)} 分鐘後再試` }, { status: 429, headers: { 'Retry-After': String(retryAfter) } });
   if (!email || !accessKey || agentId == null) {
     return NextResponse.json({ ok: false, error: '請帶 email + accessKey + agentId' }, { status: 400 });
   }
   try { await loadStore(); } catch { return NextResponse.json({ ok: false, error: '資料庫連線失敗，請稍後再試' }, { status: 500 }); }
   const profile = mem.profiles.find(p => p.email === email && p.accessKeyHash === hashKey(String(accessKey)));
-  if (!profile) return NextResponse.json({ ok: false, error: '主人信箱或個人金鑰不正確' }, { status: 401 });
+  if (!profile) { recordFailures(rlKeys); return NextResponse.json({ ok: false, error: '主人信箱或個人金鑰不正確' }, { status: 401 }); }
+  recordSuccesses(rlKeys);
   const agent = mem.agents.find(a => a.id === Number(agentId) && a.ownerEmail === email);
   if (!agent) return NextResponse.json({ ok: false, error: '這個代理不是你的' }, { status: 403 });
   const apiKey = newKey();
