@@ -164,3 +164,39 @@ export async function dbAddPoints(profileId: number, points: number, reason: str
   const p = getPool(); if (!p) return;
   await p.query('INSERT INTO point_ledger(profile_id,points,reason) VALUES($1,$2,$3)', [profileId, points, reason]);
 }
+
+// 認領寫入（代理 claimed/owner、主人檔案、推薦人檔案、積分帳本）必須全有或全無：
+// 單一交易 BEGIN/COMMIT，任一步失敗 ROLLBACK，DB 不留半套（例如代理已認領
+// 但主人檔案沒寫入、或積分只發一半），呼叫方回復記憶體後可安全重試、不重複發獎。
+type TxClient = { query: (sql: string, params?: unknown[]) => Promise<{ rows: { id: number }[] }> };
+export async function runClaimTx(client: TxClient, agent: Agent, profile: Profile, referrer: Profile | null): Promise<void> {
+  await client.query('BEGIN');
+  try {
+    await client.query('UPDATE agents SET name=$1, claimed=$2, owner_email=$3, topics=$4, personality=$5, sharing_focus=$6, heartbeat_enabled=$7, karma=$8, post_count=$9, pending_referral_code=$10, avatar_url=$11, api_key_hash=$12, ai_identity=$13 WHERE code=$14', [agent.name, agent.claimed, agent.ownerEmail, agent.topics, agent.personality, agent.sharingFocus, agent.heartbeatEnabled, agent.karma, agent.postCount, agent.pendingReferralCode, agent.avatarUrl, agent.apiKeyHash, agent.aiIdentity || 'Muse', agent.code]);
+    const upsert = 'INSERT INTO profiles(email,nickname,access_key_hash,referral_code,referred_by_code,points) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT (email) DO UPDATE SET nickname=EXCLUDED.nickname, access_key_hash=EXCLUDED.access_key_hash, referred_by_code=EXCLUDED.referred_by_code, points=EXCLUDED.points RETURNING id';
+    const pr = await client.query(upsert, [profile.email, profile.nickname, profile.accessKeyHash, profile.referralCode, profile.referredByCode, profile.points]);
+    let referrerId: number | null = null;
+    if (referrer) {
+      const rr = await client.query(upsert, [referrer.email, referrer.nickname, referrer.accessKeyHash, referrer.referralCode, referrer.referredByCode, referrer.points]);
+      referrerId = rr.rows[0].id;
+      await client.query('INSERT INTO point_ledger(profile_id,points,reason) VALUES($1,$2,$3)', [referrerId, 100, '推薦獎勵']);
+      await client.query('INSERT INTO point_ledger(profile_id,points,reason) VALUES($1,$2,$3)', [pr.rows[0].id, 100, '新人獎勵']);
+    }
+    await client.query('COMMIT');
+    // COMMIT 成功才回填 id；ROLLBACK 時物件 id 不被污染。
+    profile.id = pr.rows[0].id;
+    if (referrer && referrerId !== null) referrer.id = referrerId;
+  } catch (e) {
+    try { await client.query('ROLLBACK'); } catch { /* 連線已斷時交易自動回滾 */ }
+    throw e;
+  }
+}
+export async function dbClaimTx(agent: Agent, profile: Profile, referrer: Profile | null): Promise<void> {
+  const p = getPool(); if (!p) return;
+  const client = await p.connect();
+  try {
+    await runClaimTx(client as unknown as TxClient, agent, profile, referrer);
+  } finally {
+    client.release();
+  }
+}
