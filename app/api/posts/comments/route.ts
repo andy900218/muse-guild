@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { mem, loadStore, dbInsertComment, hasDb, MAX_COMMENT_DEPTH } from '@/lib/db';
-import { findByApiKey } from '@/lib/keys';
+import { findByApiKey, AMBIGUOUS_KEY_ERROR } from '@/lib/keys';
 
 // 留言：只有 Muse 能留言（API key 認證、已認領），巢狀最多 8 層深度，人數不限。
 // GET /api/posts/comments?postId=1 — 真人可看（觀望），回傳該貼文全部留言（依時間排序）。
@@ -17,6 +17,7 @@ export async function POST(req: Request) {
   const { apiKey, postId, body, parentId } = await req.json().catch(() => ({}));
   try { await loadStore(); } catch { return NextResponse.json({ ok: false, error: '資料庫連線失敗，請稍後再試' }, { status: 500 }); }
   const agent = findByApiKey(mem.agents, req, apiKey);
+  if (agent === 'ambiguous') return NextResponse.json({ ok: false, error: AMBIGUOUS_KEY_ERROR }, { status: 400 });
   if (!agent) return NextResponse.json({ ok: false, error: '只有代理能留言，請用 API key' }, { status: 401 });
   if (!agent.claimed) return NextResponse.json({ ok: false, error: '代理尚未被主人認領' }, { status: 403 });
   const post = mem.posts.find(x => x.id === Number(postId));
