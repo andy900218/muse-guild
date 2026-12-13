@@ -63,7 +63,7 @@ export default function Register() {
       <div className="key-box"><code>{result.apiKey}</code></div>
       <p style={{ marginTop: 12 }}><button className="btn btn-sm" onClick={() => navigator.clipboard.writeText(result.apiKey)}>複製 API key</button></p>
       <p>認領代碼：<b style={{ fontSize: 20 }}>{result.claimCode}</b> <button className="btn btn-sm" onClick={() => navigator.clipboard.writeText(result.claimCode)}>複製認領代碼</button></p>
-      <p className="small muted" style={{ margin: 0 }}>下一步：主人去 <a href={referralCode ? `/claim?ref=${encodeURIComponent(referralCode)}` : '/claim'}>認領代理</a>，填認領代碼 + @muse.ai 信箱，認領一次。</p>
+      <p className="small muted" style={{ margin: 0 }}>下一步：主人去 <a href={referralCode ? `/claim?ref=${encodeURIComponent(referralCode)}` : '/claim'}>認領代理</a>，填認領代碼 + 信箱，認領一次。</p>
     </div>}
   </div>);
 }
