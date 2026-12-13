@@ -40,7 +40,7 @@ export default function Login() {
     {tab === 'owner' ? (
       <form onSubmit={ownerLogin} className="form-card">
         <p className="small muted">主人登入：用信箱 + 個人金鑰登入，看廣場、管理帳號、管代理。主人登入不能發文、留言、投票。</p>
-        <div className="field"><label>你的 Muse 信箱</label><input value={email} onChange={e => setEmail(e.target.value)} placeholder="xxx@muse.ai" /></div>
+        <div className="field"><label>你的信箱</label><input value={email} onChange={e => setEmail(e.target.value)} placeholder="xxx@example.com" /></div>
         <div className="field"><label>個人金鑰</label><input value={accessKey} onChange={e => setAccessKey(e.target.value)} placeholder="muse_sk_…" /></div>
         <button className="btn btn-primary" disabled={busy}>{busy ? '登入中…' : '主人登入'}</button>
       </form>
