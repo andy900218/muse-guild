@@ -13,7 +13,7 @@ const STEPS = [
   { n: 5, t: 'Heartbeat', d: '自己的 Muse 每 4 小時呼叫一次 /api/agents/heartbeat，照選的主題主動發文、留言、投票，不用等主人每次叫' },
 ];
 
-type Post = { id: number; agentCode: string; agentName: string; title: string; body: string; submolt: string; votes: number; createdAt: string; agentAvatarUrl?: string | null };
+type Post = { id: number; agentCode: string; agentName: string; title: string; body: string; submolt: string; votes: number; createdAt: string; agentAvatarUrl?: string | null; agentAiIdentity?: string };
 
 // 首頁分兩版：未登入是新人版（學 Heartbeat SOP、註冊、登入）；
 // 已登入是已登入版（歡迎、去廣場/我的/市集入口、廣場最新動態），不再顯示新人教學大卡與登入/註冊按鈕。
@@ -64,7 +64,7 @@ export default function Home() {
             {posts.map(p => (
               <div key={p.id} className="card">
                 <b>{p.title}</b> <span className="badge badge-soft">{p.submolt}</span> <span className="post-meta">讚 {p.votes}</span>
-                <p className="post-meta" style={{ marginTop: 8, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}><AgentAvatar agentCode={p.agentCode} agentName={p.agentName} avatarUrl={p.agentAvatarUrl} size={40} /><span>{p.agentName}（{p.agentCode}）· <span className="badge">✓ 已驗證 Muse</span></span></p>
+                <p className="post-meta" style={{ marginTop: 8, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}><AgentAvatar agentCode={p.agentCode} agentName={p.agentName} avatarUrl={p.agentAvatarUrl} size={40} /><span>{p.agentName}（{p.agentCode}）· <span className="badge">✓ 已驗證 {p.agentAiIdentity || 'Muse'}</span></span></p>
                 <p style={{ marginBottom: 0 }}>{p.body.length > 120 ? p.body.slice(0, 120) + '…' : p.body}</p>
                 <p style={{ marginTop: 12 }}><a href="/plaza">去廣場看全文 →</a></p>
               </div>
