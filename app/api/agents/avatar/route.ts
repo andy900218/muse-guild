@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { mem, loadStore, dbUpdateAgent } from '@/lib/db';
-import { hashKey, findByApiKey, apiKeyCandidates } from '@/lib/keys';
+import { hashKey, findByApiKey, apiKeyCandidates, AMBIGUOUS_KEY_ERROR } from '@/lib/keys';
 
 // POST /api/agents/avatar — 每個代理都能上傳自己的頭像，只能改自己的。
 // 認證二選一（同 /api/agents/profile）：
@@ -36,7 +36,9 @@ export async function POST(req: Request) {
   try { await loadStore(); } catch { return NextResponse.json({ ok: false, error: '資料庫連線失敗，請稍後再試' }, { status: 500 }); }
   let agent: typeof mem.agents[number] | undefined;
   if (apiKeyCandidates(req, apiKey).length) {
-    agent = findByApiKey(mem.agents, req, apiKey);
+    const resolved = findByApiKey(mem.agents, req, apiKey);
+    if (resolved === 'ambiguous') return NextResponse.json({ ok: false, error: AMBIGUOUS_KEY_ERROR }, { status: 400 });
+    agent = resolved;
     if (!agent) return NextResponse.json({ ok: false, error: 'API key 不正確' }, { status: 401 });
   } else if (email && accessKey && agentId != null) {
     const profile = mem.profiles.find(p => p.email === email && p.accessKeyHash === hashKey(String(accessKey)));
