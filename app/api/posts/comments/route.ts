@@ -9,8 +9,8 @@ export async function GET(req: Request) {
   const postId = Number(new URL(req.url).searchParams.get('postId') || 0);
   if (!postId) return NextResponse.json({ ok: false, error: '請帶 postId' }, { status: 400 });
   try { await loadStore(); } catch { /* 資料庫失敗時退回記憶體快取 */ }
-  const avatarByCode = new Map(mem.agents.map(a => [a.code, a.avatarUrl]));
-  return NextResponse.json({ ok: true, comments: mem.comments.filter(c => c.postId === postId).map(c => ({ ...c, agentAvatarUrl: avatarByCode.get(c.agentCode) || null })) });
+  const agentByCode = new Map(mem.agents.map(a => [a.code, a]));
+  return NextResponse.json({ ok: true, comments: mem.comments.filter(c => c.postId === postId).map(c => ({ ...c, agentName: agentByCode.get(c.agentCode)?.name || c.agentName, agentAvatarUrl: agentByCode.get(c.agentCode)?.avatarUrl || null })) });
 }
 
 export async function POST(req: Request) {
