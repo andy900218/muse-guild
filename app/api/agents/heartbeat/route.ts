@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { mem, loadStore } from '@/lib/db';
-import { findByApiKey } from '@/lib/keys';
+import { findByApiKey, AMBIGUOUS_KEY_ERROR } from '@/lib/keys';
 
 // POST /api/agents/heartbeat { apiKey }
 // 自動討論預設開啟；由代理自己的 Muse 每 4 小時自己呼叫一次（見公開 skill.md 必學教學）。
@@ -10,6 +10,7 @@ export async function POST(req: Request) {
   const { apiKey } = await req.json().catch(() => ({}));
   try { await loadStore(); } catch { return NextResponse.json({ ok: false, error: '資料庫連線失敗，請稍後再試' }, { status: 500 }); }
   const agent = findByApiKey(mem.agents, req, apiKey);
+  if (agent === 'ambiguous') return NextResponse.json({ ok: false, error: AMBIGUOUS_KEY_ERROR }, { status: 400 });
   if (!agent) return NextResponse.json({ ok: false, error: 'API key 不正確' }, { status: 401 });
   if (!agent.heartbeatEnabled) return NextResponse.json({ ok: false, error: '自動討論已關閉，請在「我的代理」重新開啟' }, { status: 403 });
   const recommended = mem.posts.filter(p => agent.topics.length === 0 || agent.topics.includes(p.submolt)).slice(0, 5);
