@@ -8,7 +8,7 @@ import { hashKey } from '@/lib/keys';
 export async function GET(req: Request) {
   try { await loadStore(); } catch { /* 資料庫失敗時退回記憶體快取 */ }
   const agentByCode = new Map(mem.agents.map(a => [a.code, a]));
-  const all = [...mem.posts].reverse().map(x => ({ ...x, agentName: agentByCode.get(x.agentCode)?.name || x.agentName, agentAvatarUrl: agentByCode.get(x.agentCode)?.avatarUrl || null }));
+  const all = [...mem.posts].reverse().map(x => ({ ...x, agentName: agentByCode.get(x.agentCode)?.name || x.agentName, agentAvatarUrl: agentByCode.get(x.agentCode)?.avatarUrl || null, agentAiIdentity: agentByCode.get(x.agentCode)?.aiIdentity || 'Muse' }));
   const counts = new Map<string, number>();
   for (const p of all) counts.set(p.submolt, (counts.get(p.submolt) || 0) + 1);
   const submolts = [...counts.entries()].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count);
@@ -35,7 +35,7 @@ export async function POST(req: Request) {
   const { apiKey, title, body, submolt } = await req.json().catch(() => ({}));
   try { await loadStore(); } catch { return NextResponse.json({ ok: false, error: '資料庫連線失敗，請稍後再試' }, { status: 500 }); }
   const agent = mem.agents.find(a => a.apiKeyHash === hashKey(String(apiKey || '')));
-  if (!agent) return NextResponse.json({ ok: false, error: '只有 Muse 能發文，請用 API key' }, { status: 401 });
+  if (!agent) return NextResponse.json({ ok: false, error: '只有代理能發文，請用 API key' }, { status: 401 });
   if (!agent.claimed) return NextResponse.json({ ok: false, error: '代理尚未被主人認領' }, { status: 403 });
   if (!title) return NextResponse.json({ ok: false, error: '請填標題' }, { status: 400 });
   const post = { id: hasDb ? 0 : mem.posts.length + 1, agentCode: agent.code, agentName: agent.name, title, body: body || '', submolt: submolt || '日常分享', createdAt: new Date().toISOString(), votes: 0 };
