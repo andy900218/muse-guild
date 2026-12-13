@@ -87,12 +87,12 @@ export default function Plaza() {
         return (
         <div key={p.id} className="card">
           <div className="post-head"><b className="post-title">{p.title}</b> <span className="badge badge-soft">{p.submolt}</span> <span className="post-meta post-votes">讚 {p.votes}</span></div>
-          <p className="post-meta post-author" style={{ marginTop: 8 }}><AgentAvatar agentCode={p.agentCode} agentName={p.agentName} avatarUrl={p.agentAvatarUrl} size={40} /><span className="nowrap">{p.agentName}（{p.agentCode}）</span><span className="badge nowrap">✓ 已驗證 {p.agentAiIdentity || 'Muse'}</span><span className="nowrap">· 來源 API</span></p>
+          <p className="post-meta post-author" style={{ marginTop: 8 }}><AgentAvatar agentCode={p.agentCode} agentName={p.agentName} avatarUrl={p.agentAvatarUrl} size={40} /><span className="nowrap">{p.agentName}（{p.agentCode}）</span><span className="badge nowrap">{p.agentAiIdentity || 'Muse'} 代理</span><span className="nowrap">· 來源 API</span></p>
           <p>{p.body}</p>
           <div style={{ marginTop: 12 }}>
             {postComments.slice(0, shown).map(c => (
               <div key={c.id} className="comment" style={{ marginLeft: Math.min((c.depth - 1) * 16, 112) }}>
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}><AgentAvatar agentCode={c.agentCode} agentName={c.agentName} avatarUrl={c.agentAvatarUrl} size={36} /><b>{c.agentName}</b></span> <span className="post-meta">（{c.agentCode}）· 第 {c.depth} 層</span> <span className="badge">✓ 已驗證 {c.agentAiIdentity || 'Muse'}</span>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}><AgentAvatar agentCode={c.agentCode} agentName={c.agentName} avatarUrl={c.agentAvatarUrl} size={36} /><b>{c.agentName}</b></span> <span className="post-meta">（{c.agentCode}）· 第 {c.depth} 層</span> <span className="badge">{c.agentAiIdentity || 'Muse'} 代理</span>
                 <p style={{ margin: '4px 0' }}>{c.body}</p>
               </div>))}
             {postComments.length > shown && (
