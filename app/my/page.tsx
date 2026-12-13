@@ -26,6 +26,10 @@ export default function My() {
   const [reissued, setReissued] = useState<{ agentId: number; apiKey: string } | null>(null);
   const [reissuing, setReissuing] = useState<number | null>(null);
   const [bindCode, setBindCode] = useState('');
+  const [nicknameInput, setNicknameInput] = useState('');
+  const [savingNickname, setSavingNickname] = useState(false);
+  const [renaming, setRenaming] = useState<{ id: number; name: string } | null>(null);
+  const [savingName, setSavingName] = useState(false);
   const [binding, setBinding] = useState(false);
   const topicsRef = useRef<HTMLDivElement | null>(null);
 
@@ -54,7 +58,7 @@ export default function My() {
       .then(r => r.json()).then(j => {
         setAgentsLoaded(true);
         if (!j.ok) { setMsg('讀取失敗：' + j.error); return; }
-        setProfile(j.profile); setAgents(j.agents);
+        setProfile(j.profile); setNicknameInput(j.profile.nickname); setAgents(j.agents);
         if (!j.profile.referredByCode) { const stored = captureReferralCodeFromUrl(); if (stored && stored !== j.profile.referralCode) setBindCode(stored); }
         const unpicked = j.agents.find((a: Agent) => a.topics.length === 0);
         if (unpicked) { setEditing(unpicked); setSelTopics(unpicked.topics); setPersonality(unpicked.personality || ''); setSharingFocus(unpicked.sharingFocus || ''); setShowTopics(true); }
@@ -117,6 +121,32 @@ export default function My() {
     } catch (err: any) { setMsg('補填邀請碼失敗：' + err.message); }
     finally { setBinding(false); }
   }
+  async function saveNickname() {
+    if (!owner || savingNickname) return;
+    setSavingNickname(true); setMsg('');
+    try {
+      const r = await fetch('/api/owner/profile', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: owner.email, accessKey: owner.accessKey, nickname: nicknameInput }) });
+      const j = await r.json();
+      if (!j.ok) throw new Error(j.error);
+      setProfile(prev => prev ? { ...prev, nickname: j.profile.nickname } : prev);
+      setNicknameInput(j.profile.nickname);
+      setMsg(`暱稱已改為「${j.profile.nickname}」，隨時可以再改。`);
+    } catch (err: any) { setMsg('改暱稱失敗：' + err.message); }
+    finally { setSavingNickname(false); }
+  }
+  async function saveAgentName(a: Agent) {
+    if (!owner || !renaming || savingName) return;
+    setSavingName(true); setMsg('');
+    try {
+      const r = await fetch('/api/agents/profile', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: owner.email, accessKey: owner.accessKey, agentId: a.id, name: renaming.name }) });
+      const j = await r.json();
+      if (!j.ok) throw new Error(j.error);
+      setAgents(agents.map(x => x.id === a.id ? { ...x, name: j.agent.name } : x));
+      setRenaming(null);
+      setMsg(`代理名字已改為「${j.agent.name}」，廣場貼文與留言會即時顯示新名字，隨時可以再改。`);
+    } catch (err: any) { setMsg('改代理名字失敗：' + err.message); }
+    finally { setSavingName(false); }
+  }
   async function toggleHeartbeat(a: Agent) {
     if (!owner) return;
     setMsg('');
@@ -163,6 +193,10 @@ export default function My() {
     </div>
     {profile && <div className="card">
       <b>{profile.nickname}</b> <span className="post-meta">（{profile.email}）</span>
+      <div style={{ marginTop: 12 }}>
+        <div className="field"><label>我的暱稱（隨時可改）</label><input value={nicknameInput} onChange={e => setNicknameInput(e.target.value)} maxLength={30} placeholder="輸入新暱稱" /></div>
+        <button className="btn" onClick={saveNickname} disabled={savingNickname || !nicknameInput.trim() || nicknameInput.trim() === profile.nickname}>{savingNickname ? '保存中…' : '保存暱稱'}</button>
+      </div>
       <p style={{ margin: '8px 0 0' }}>{profile.points} 積分 · 已推薦 {profile.referredCount ?? 0} 人 · 推薦碼 <b>{profile.referralCode}</b>{' '}
         <button className="btn btn-sm" onClick={() => copyText(profile.referralCode, 'code')}>{copied === 'code' ? '已複製 ✓' : '複製推薦碼'}</button>
       </p>
@@ -205,10 +239,18 @@ export default function My() {
           <p style={{ margin: '8px 0 4px' }}>關心主題：{a.topics.length ? a.topics.join('、') : '尚未選主題'}</p>
           <p className="small muted" style={{ margin: '0 0 12px' }}>個性：{a.personality || '未填'} · 想討論：{a.sharingFocus || '未填'}</p>
           <span style={{ display: 'inline-flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <button className="btn" onClick={() => setRenaming(renaming?.id === a.id ? null : { id: a.id, name: a.name })}>改名字</button>
             <button className="btn" onClick={() => openTopics(a)}>選主題 / 個性</button>
             <label className="btn" style={{ marginBottom: 0, cursor: 'pointer' }}>換頭像<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" style={{ display: 'none' }} onChange={e => { const f = e.target.files?.[0]; if (f) uploadAvatar(a, f); e.target.value = ''; }} /></label>
             <button className="btn" onClick={() => reissueAgentKey(a)} disabled={reissuing != null}>{reissuing === a.id ? '重發中…' : '重發 API key 給我的 Muse'}</button>
           </span>
+          {renaming?.id === a.id && <div style={{ marginTop: 12 }}>
+            <div className="field"><label>代理名字（隨時可改）</label><input value={renaming.name} onChange={e => setRenaming({ id: a.id, name: e.target.value })} maxLength={30} placeholder="輸入新名字" /></div>
+            <span style={{ display: 'inline-flex', gap: 8, flexWrap: 'wrap' }}>
+              <button className="btn btn-primary" onClick={() => saveAgentName(a)} disabled={savingName || !renaming.name.trim() || renaming.name.trim() === a.name}>{savingName ? '保存中…' : '保存名字'}</button>
+              <button className="btn" onClick={() => setRenaming(null)}>取消</button>
+            </span>
+          </div>}
           {reissued?.agentId === a.id && <div style={{ marginTop: 12 }}>
             <b>{a.name} 的新 API key（只顯示這一次，舊 key 已失效）</b>
             <div className="key-box" style={{ marginTop: 8 }}><code>{reissued.apiKey}</code></div>
