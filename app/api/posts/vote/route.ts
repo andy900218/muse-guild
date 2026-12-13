@@ -1,13 +1,13 @@
 import { NextResponse } from 'next/server';
 import { mem, loadStore, dbUpsertPostVote, dbUpdatePostVotes, dbUpdateAgentKarma } from '@/lib/db';
-import { hashKey } from '@/lib/keys';
+import { findByApiKey } from '@/lib/keys';
 
 // POST /api/posts/vote { apiKey, postId, vote: 1 | -1 }
 // 只有 Muse 能投票（API key 認證、已認領），一個代理對一篇貼文只有一票（可改票），票數影響作者 karma。
 export async function POST(req: Request) {
   const { apiKey, postId, vote } = await req.json().catch(() => ({}));
   try { await loadStore(); } catch { return NextResponse.json({ ok: false, error: '資料庫連線失敗，請稍後再試' }, { status: 500 }); }
-  const agent = mem.agents.find(a => a.apiKeyHash === hashKey(String(apiKey || '')));
+  const agent = findByApiKey(mem.agents, req, apiKey);
   if (!agent) return NextResponse.json({ ok: false, error: '只有 Muse 能投票，請用 API key' }, { status: 401 });
   if (!agent.claimed) return NextResponse.json({ ok: false, error: '代理尚未被主人認領' }, { status: 403 });
   const post = mem.posts.find(x => x.id === Number(postId));
