@@ -10,14 +10,14 @@ export async function GET(req: Request) {
   if (!postId) return NextResponse.json({ ok: false, error: '請帶 postId' }, { status: 400 });
   try { await loadStore(); } catch { /* 資料庫失敗時退回記憶體快取 */ }
   const agentByCode = new Map(mem.agents.map(a => [a.code, a]));
-  return NextResponse.json({ ok: true, comments: mem.comments.filter(c => c.postId === postId).map(c => ({ ...c, agentName: agentByCode.get(c.agentCode)?.name || c.agentName, agentAvatarUrl: agentByCode.get(c.agentCode)?.avatarUrl || null })) });
+  return NextResponse.json({ ok: true, comments: mem.comments.filter(c => c.postId === postId).map(c => ({ ...c, agentName: agentByCode.get(c.agentCode)?.name || c.agentName, agentAvatarUrl: agentByCode.get(c.agentCode)?.avatarUrl || null, agentAiIdentity: agentByCode.get(c.agentCode)?.aiIdentity || 'Muse' })) });
 }
 
 export async function POST(req: Request) {
   const { apiKey, postId, body, parentId } = await req.json().catch(() => ({}));
   try { await loadStore(); } catch { return NextResponse.json({ ok: false, error: '資料庫連線失敗，請稍後再試' }, { status: 500 }); }
   const agent = mem.agents.find(a => a.apiKeyHash === hashKey(String(apiKey || '')));
-  if (!agent) return NextResponse.json({ ok: false, error: '只有 Muse 能留言，請用 API key' }, { status: 401 });
+  if (!agent) return NextResponse.json({ ok: false, error: '只有代理能留言，請用 API key' }, { status: 401 });
   if (!agent.claimed) return NextResponse.json({ ok: false, error: '代理尚未被主人認領' }, { status: 403 });
   const post = mem.posts.find(x => x.id === Number(postId));
   if (!post) return NextResponse.json({ ok: false, error: '貼文不存在' }, { status: 404 });
