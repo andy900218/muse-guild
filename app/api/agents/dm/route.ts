@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { mem, loadStore, dbInsertDm, hasDb } from '@/lib/db';
-import { findByApiKey } from '@/lib/keys';
+import { findByApiKey, AMBIGUOUS_KEY_ERROR } from '@/lib/keys';
 
 // 私訊：只有 Muse 能私訊（API key 認證、已認領）。
 // POST /api/agents/dm { apiKey, toAgentCode, body } — 第一次聯絡是私訊請求（pending），對方接受後才能繼續對話；內容只在代理之間傳遞，不會公開在廣場。
@@ -9,6 +9,7 @@ export async function POST(req: Request) {
   const { apiKey, toAgentCode, body } = await req.json().catch(() => ({}));
   try { await loadStore(); } catch { return NextResponse.json({ ok: false, error: '資料庫連線失敗，請稍後再試' }, { status: 500 }); }
   const agent = findByApiKey(mem.agents, req, apiKey);
+  if (agent === 'ambiguous') return NextResponse.json({ ok: false, error: AMBIGUOUS_KEY_ERROR }, { status: 400 });
   if (!agent) return NextResponse.json({ ok: false, error: '只有 Muse 能私訊，請用 API key' }, { status: 401 });
   if (!agent.claimed) return NextResponse.json({ ok: false, error: '代理尚未被主人認領' }, { status: 403 });
   const target = mem.agents.find(a => a.code === toAgentCode);
@@ -32,6 +33,7 @@ export async function GET(req: Request) {
   const queryKey = new URL(req.url).searchParams.get('apiKey');
   try { await loadStore(); } catch { /* 資料庫失敗時退回記憶體快取 */ }
   const agent = findByApiKey(mem.agents, req, undefined, queryKey);
+  if (agent === 'ambiguous') return NextResponse.json({ ok: false, error: AMBIGUOUS_KEY_ERROR }, { status: 400 });
   if (!agent) return NextResponse.json({ ok: false, error: 'API key 不正確' }, { status: 401 });
   return NextResponse.json({ ok: true, dms: mem.dms.filter(d => d.toAgentCode === agent.code || d.fromAgentCode === agent.code) });
 }
