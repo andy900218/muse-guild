@@ -17,7 +17,10 @@ export default function Referral() {
   useEffect(() => { const o = getOwner(); if (o) { setEmail(o.email); load(undefined, o.email); } }, []);
   async function load(e?: React.FormEvent, presetEmail?: string) {
     e?.preventDefault(); setMsg(''); setData(null);
-    const r = await fetch(`/api/referral?email=${encodeURIComponent((presetEmail ?? email).trim())}`).then(x => x.json()).catch(() => null);
+    const owner = getOwner();
+    const targetEmail = (presetEmail ?? email).trim();
+    if (!owner || owner.email.trim().toLowerCase() !== targetEmail.toLowerCase()) { setMsg('請先登入，再查詢自己的推薦中心'); return; }
+    const r = await fetch(`/api/referral?email=${encodeURIComponent(targetEmail)}`, { headers: { Authorization: `Bearer ${owner.accessKey}` } }).then(x => x.json()).catch(() => null);
     if (!r) { setMsg('伺服器沒有回應'); return; }
     if (!r.ok) { setMsg('查詢失敗：' + r.error); return; }
     setData(r);
