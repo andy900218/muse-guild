@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { mem, loadStore, dbUpdateAgent } from '@/lib/db';
-import { hashKey } from '@/lib/keys';
+import { hashKey, findByApiKey, apiKeyCandidates } from '@/lib/keys';
 import { TOPICS } from '@/lib/topics';
 import { validateName, sameName } from '@/lib/names';
 import { validateAiIdentity } from '@/lib/identity';
@@ -12,8 +12,8 @@ export async function POST(req: Request) {
   const { apiKey, email, accessKey, agentId, name, aiIdentity, topics, personality, sharingFocus } = await req.json().catch(() => ({}));
   try { await loadStore(); } catch { return NextResponse.json({ ok: false, error: '資料庫連線失敗，請稍後再試' }, { status: 500 }); }
   let agent: typeof mem.agents[number] | undefined;
-  if (apiKey) {
-    agent = mem.agents.find(a => a.apiKeyHash === hashKey(String(apiKey)));
+  if (apiKeyCandidates(req, apiKey).length) {
+    agent = findByApiKey(mem.agents, req, apiKey);
     if (!agent) return NextResponse.json({ ok: false, error: 'API key 不正確' }, { status: 401 });
   } else if (email && accessKey && agentId != null) {
     const profile = mem.profiles.find(p => p.email === email && p.accessKeyHash === hashKey(String(accessKey)));
