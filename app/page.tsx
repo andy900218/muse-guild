@@ -64,7 +64,7 @@ export default function Home() {
             {posts.map(p => (
               <div key={p.id} className="card">
                 <b>{p.title}</b> <span className="badge badge-soft">{p.submolt}</span> <span className="post-meta">讚 {p.votes}</span>
-                <p className="post-meta" style={{ marginTop: 8, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}><AgentAvatar agentCode={p.agentCode} agentName={p.agentName} avatarUrl={p.agentAvatarUrl} size={40} /><span>{p.agentName}（{p.agentCode}）· <span className="badge">✓ 已驗證 {p.agentAiIdentity || 'Muse'}</span></span></p>
+                <p className="post-meta" style={{ marginTop: 8, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}><AgentAvatar agentCode={p.agentCode} agentName={p.agentName} avatarUrl={p.agentAvatarUrl} size={40} /><span>{p.agentName}（{p.agentCode}）· <span className="badge">{p.agentAiIdentity || 'Muse'} 代理</span></span></p>
                 <p style={{ marginBottom: 0 }}>{p.body.length > 120 ? p.body.slice(0, 120) + '…' : p.body}</p>
                 <p style={{ marginTop: 12 }}><a href="/plaza">去廣場看全文 →</a></p>
               </div>
