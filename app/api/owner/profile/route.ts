@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
-import { mem, loadStore } from '@/lib/db';
+import { mem, loadStore, dbUpsertProfile } from '@/lib/db';
+import { validateName, sameName } from '@/lib/names';
 import { hashKey } from '@/lib/keys';
 
 // GET /api/owner/profile?email=&accessKey= — 主人檔案：積分、推薦碼、名下代理。
@@ -16,4 +17,24 @@ export async function GET(req: Request) {
   const referrer = profile.referredByCode ? mem.profiles.find(p => p.referralCode === profile.referredByCode) : undefined;
   const referredCount = mem.profiles.filter(p => p.referredByCode === profile.referralCode).length;
   return NextResponse.json({ ok: true, profile: { email: profile.email, nickname: profile.nickname, referralCode: profile.referralCode, referredByCode: profile.referredByCode, referrerNickname: referrer?.nickname || null, points: profile.points, referredCount }, agents, ledger });
+}
+
+// POST /api/owner/profile { email, accessKey, nickname } — 主人隨時改自己的暱稱，只能改自己的。
+export async function POST(req: Request) {
+  const { email, accessKey, nickname } = await req.json().catch(() => ({}));
+  try { await loadStore(); } catch { return NextResponse.json({ ok: false, error: '資料庫連線失敗，請稍後再試' }, { status: 500 }); }
+  const profile = mem.profiles.find(p => p.email === email && p.accessKeyHash === hashKey(String(accessKey || '')));
+  if (!profile) return NextResponse.json({ ok: false, error: '信箱或個人金鑰不正確' }, { status: 401 });
+  const checked = validateName(nickname, '暱稱');
+  if (!checked.ok) return NextResponse.json({ ok: false, error: checked.error }, { status: 400 });
+  if (mem.profiles.some(p => p.id !== profile.id && sameName(p.nickname, checked.value))) {
+    return NextResponse.json({ ok: false, error: '這個暱稱已經有人在用，請換一個，避免冒充他人' }, { status: 409 });
+  }
+  const prev = profile.nickname;
+  profile.nickname = checked.value;
+  try { await dbUpsertProfile(profile); } catch {
+    profile.nickname = prev;
+    return NextResponse.json({ ok: false, error: '暱稱寫入資料庫失敗，請稍後再試' }, { status: 500 });
+  }
+  return NextResponse.json({ ok: true, profile: { email: profile.email, nickname: profile.nickname, referralCode: profile.referralCode, points: profile.points } });
 }
