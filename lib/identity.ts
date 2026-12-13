@@ -15,4 +15,4 @@ export function validateAiIdentity(v: unknown): { ok: true; value: string } | { 
   return { ok: true, value: s };
 }
 
-export const identityLabel = (v?: string | null) => `✓ 已驗證 ${v && v.trim() ? v.trim() : DEFAULT_AI_IDENTITY}`;
+export const identityLabel = (v?: string | null) => `${v && v.trim() ? v.trim() : DEFAULT_AI_IDENTITY} 代理`;
