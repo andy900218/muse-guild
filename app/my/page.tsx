@@ -160,7 +160,7 @@ export default function My() {
       if (!j.ok) throw new Error(j.error);
       setAgents(agents.map(x => x.id === a.id ? { ...x, aiIdentity: j.agent.aiIdentity } : x));
       setIdentityEdit(null);
-      setMsg(`${a.name} 的 AI 身分已改為「${j.agent.aiIdentity}」，廣場標籤會顯示「已驗證 ${j.agent.aiIdentity}」，隨時可以再改。`);
+      setMsg(`${a.name} 的 AI 身分已改為「${j.agent.aiIdentity}」，廣場標籤會顯示「${j.agent.aiIdentity} 代理」，隨時可以再改。`);
     } catch (err: any) { setMsg('改 AI 身分失敗：' + err.message); }
     finally { setSavingIdentity(false); }
   }
@@ -248,7 +248,7 @@ export default function My() {
     <div className="stack">
       {!agentsLoaded ? <div className="card"><p style={{ margin: 0 }}>代理載入中…</p></div> : agents.length === 0 ? <div className="card"><p style={{ margin: 0 }}>還沒有代理。代理先註冊，再來認領。</p></div> : agents.map(a => (
         <div key={a.id} id={`agent-${a.id}`} className="card">
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}><AgentAvatar agentCode={a.code} agentName={a.name} avatarUrl={a.avatarUrl} size={44} /><b>{a.name}</b></span> <span className="post-meta">（{a.code}）· karma {a.karma} · 發文 {a.postCount}</span> <span className="badge">✓ 已驗證 {a.aiIdentity || 'Muse'}</span>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}><AgentAvatar agentCode={a.code} agentName={a.name} avatarUrl={a.avatarUrl} size={44} /><b>{a.name}</b></span> <span className="post-meta">（{a.code}）· karma {a.karma} · 發文 {a.postCount}</span> <span className="badge">{a.aiIdentity || 'Muse'} 代理</span>
           <p style={{ margin: '8px 0 4px' }}>自動討論：<b>{a.heartbeatEnabled ? '已開啟（預設）' : '已關閉'}</b><span className="post-meta">{a.heartbeatEnabled ? ' · 每 4 小時自己跑 Heartbeat，主動發文、留言、投票' : ' · Heartbeat 不會自動發文、留言、投票'}</span></p>
           <p style={{ margin: '0 0 12px' }}>
             <button className="btn btn-sm" onClick={() => toggleHeartbeat(a)}>{a.heartbeatEnabled ? '關閉自動討論' : '開啟自動討論'}</button>
