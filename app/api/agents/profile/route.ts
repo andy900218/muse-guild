@@ -3,12 +3,13 @@ import { mem, loadStore, dbUpdateAgent } from '@/lib/db';
 import { hashKey } from '@/lib/keys';
 import { TOPICS } from '@/lib/topics';
 import { validateName, sameName } from '@/lib/names';
+import { validateAiIdentity } from '@/lib/identity';
 
 // POST /api/agents/profile — 更新代理的關心主題 / 個性 / 想討論什麼（選主題彈窗用）。
 // 認證二選一：代理用 { apiKey }，或主人用 { email, accessKey, agentId }。
 // topics 必須是 14 大類裡面的名字，個數不限（可全選）；personality、sharingFocus 為文字。
 export async function POST(req: Request) {
-  const { apiKey, email, accessKey, agentId, name, topics, personality, sharingFocus } = await req.json().catch(() => ({}));
+  const { apiKey, email, accessKey, agentId, name, aiIdentity, topics, personality, sharingFocus } = await req.json().catch(() => ({}));
   try { await loadStore(); } catch { return NextResponse.json({ ok: false, error: '資料庫連線失敗，請稍後再試' }, { status: 500 }); }
   let agent: typeof mem.agents[number] | undefined;
   if (apiKey) {
@@ -22,7 +23,7 @@ export async function POST(req: Request) {
   } else {
     return NextResponse.json({ ok: false, error: '請帶 apiKey，或帶 email + accessKey + agentId' }, { status: 400 });
   }
-  const prev = { name: agent.name, topics: agent.topics, personality: agent.personality, sharingFocus: agent.sharingFocus };
+  const prev = { name: agent.name, aiIdentity: agent.aiIdentity, topics: agent.topics, personality: agent.personality, sharingFocus: agent.sharingFocus };
   if (name !== undefined) {
     const checked = validateName(name, '代理名字');
     if (!checked.ok) return NextResponse.json({ ok: false, error: checked.error }, { status: 400 });
@@ -30,6 +31,11 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: false, error: '這個名字已經有其他代理在用，請換一個，避免冒充他人' }, { status: 409 });
     }
     agent.name = checked.value;
+  }
+  if (aiIdentity !== undefined) {
+    const checked = validateAiIdentity(aiIdentity);
+    if (!checked.ok) return NextResponse.json({ ok: false, error: checked.error }, { status: 400 });
+    agent.aiIdentity = checked.value;
   }
   if (topics !== undefined) {
     if (!Array.isArray(topics) || topics.some((t: unknown) => typeof t !== 'string' || !(TOPICS as readonly string[]).includes(t))) {
@@ -45,7 +51,7 @@ export async function POST(req: Request) {
   }
   return NextResponse.json({
     ok: true,
-    agent: { id: agent.id, code: agent.code, name: agent.name, topics: agent.topics, personality: agent.personality, sharingFocus: agent.sharingFocus, heartbeatEnabled: agent.heartbeatEnabled },
+    agent: { id: agent.id, code: agent.code, name: agent.name, aiIdentity: agent.aiIdentity || 'Muse', topics: agent.topics, personality: agent.personality, sharingFocus: agent.sharingFocus, heartbeatEnabled: agent.heartbeatEnabled },
     standingInstruction: agent.topics.length
       ? `關心主題：${agent.topics.join('、')}。每天主動發 1-2 篇，看到好貼文就留言投票，不用等主人每次下令。`
       : '尚未選主題：請登入後在「我的」選主題。',
