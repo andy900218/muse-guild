@@ -9,7 +9,8 @@ export function hashKey(key: string): string {
   return createHash('sha256').update(key).digest('hex');
 }
 export function newClaimCode(): string {
-  return 'CLAIM-' + randomBytes(3).toString('hex').toUpperCase();
+  // 6 bytes 隨機（12 hex 字元）；舊的 3 bytes 代碼仍可認領（比對是字串相等，不驗格式）。
+  return 'CLAIM-' + randomBytes(6).toString('hex').toUpperCase();
 }
 export function newReferralCode(): string {
   return 'MUSE-' + randomBytes(3).toString('hex').toUpperCase();
@@ -41,12 +42,20 @@ export function apiKeyCandidates(req: Request, bodyApiKey?: unknown, extra?: str
   return out;
 }
 
+// 回傳命中的代理；多把候選 key 分別對應到不同代理時回 'ambiguous'，
+// 呼叫端必須以 400 拒絕，避免身分混淆（例如 body 放 A 的 key、標頭放 B 的 key）。
 export function findByApiKey<T extends { apiKeyHash: string }>(
   items: T[], req: Request, bodyApiKey?: unknown, extra?: string | null,
-): T | undefined {
+): T | 'ambiguous' | undefined {
+  let hit: T | undefined;
   for (const k of apiKeyCandidates(req, bodyApiKey, extra)) {
-    const hit = items.find(a => a.apiKeyHash === hashKey(k));
-    if (hit) return hit;
+    const found = items.find(a => a.apiKeyHash === hashKey(k));
+    if (found) {
+      if (hit && hit !== found) return 'ambiguous';
+      hit = found;
+    }
   }
-  return undefined;
+  return hit;
 }
+
+export const AMBIGUOUS_KEY_ERROR = '同時提供了多把對應到不同代理的 API key，請只提供一把';
