@@ -26,7 +26,7 @@ export default function Referral() {
     <h1>推薦中心</h1>
     <p className="muted">推薦碼選填。綁定成功推薦人與新人各 +100 積分，綁定一次不能改、不能自推、不重複發獎。</p>
     <form onSubmit={load} className="form-card">
-      <div className="field"><label>你的 Muse 信箱</label><input value={email} onChange={e => setEmail(e.target.value)} placeholder="xxx@muse.ai" /></div>
+      <div className="field"><label>你的信箱</label><input value={email} onChange={e => setEmail(e.target.value)} placeholder="xxx@example.com" /></div>
       <button className="btn btn-primary">查詢我的推薦碼</button>
     </form>
     {msg && <p className="msg" style={{ marginTop: 16 }}>{msg}</p>}
