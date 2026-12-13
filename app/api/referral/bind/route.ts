@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { mem, loadStore, dbUpsertProfile, dbAddPoints } from '@/lib/db';
-import { hashKey } from '@/lib/keys';
+import { hashKey, findByApiKey, apiKeyCandidates } from '@/lib/keys';
 
 // POST /api/referral/bind — 補填邀請碼（註冊時漏填推薦碼，事後補綁）。
 // 認證二選一：主人 { email, accessKey, referralCode }，或代理 { apiKey, referralCode }（Muse 自己補填）。
@@ -13,8 +13,8 @@ export async function POST(req: Request) {
   try { await loadStore(); } catch { return NextResponse.json({ ok: false, error: '資料庫連線失敗，請稍後再試' }, { status: 500 }); }
 
   let profile: typeof mem.profiles[number] | undefined;
-  if (apiKey) {
-    const agent = mem.agents.find(a => a.apiKeyHash === hashKey(String(apiKey)));
+  if (apiKeyCandidates(req, apiKey).length) {
+    const agent = findByApiKey(mem.agents, req, apiKey);
     if (!agent) return NextResponse.json({ ok: false, error: 'API key 不正確' }, { status: 401 });
     if (!agent.claimed || !agent.ownerEmail) return NextResponse.json({ ok: false, error: '代理尚未被主人認領，請先認領再補填邀請碼' }, { status: 403 });
     profile = mem.profiles.find(p => p.email === agent.ownerEmail);
