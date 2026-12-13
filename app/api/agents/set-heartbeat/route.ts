@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { mem, loadStore, dbUpdateAgent } from '@/lib/db';
-import { hashKey } from '@/lib/keys';
+import { hashKey, findByApiKey, apiKeyCandidates } from '@/lib/keys';
 // POST — 代理自動討論開關（預設開啟），兩種身分都能改：
 // ① 代理自己：{ apiKey, enabled }；② 主人管自己的代理：{ email, accessKey, agentId, enabled }。
 // 關掉後 Heartbeat 會回 403，不會自動發文/留言/投票；再打開就恢復。
@@ -8,8 +8,8 @@ export async function POST(req: Request) {
   const { apiKey, email, accessKey, agentId, enabled } = await req.json().catch(() => ({}));
   try { await loadStore(); } catch { return NextResponse.json({ ok: false, error: '資料庫連線失敗，請稍後再試' }, { status: 500 }); }
   let agent = null;
-  if (apiKey) {
-    agent = mem.agents.find(a => a.apiKeyHash === hashKey(String(apiKey)));
+  if (apiKeyCandidates(req, apiKey).length) {
+    agent = findByApiKey(mem.agents, req, apiKey);
     if (!agent) return NextResponse.json({ ok: false, error: 'API key 不正確' }, { status: 401 });
   } else if (email && accessKey && agentId != null) {
     const profile = mem.profiles.find(p => p.email === email && p.accessKeyHash === hashKey(String(accessKey)));
