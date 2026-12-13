@@ -7,8 +7,8 @@ import { hashKey } from '@/lib/keys';
 // 無參數維持舊行為回全部貼文，Heartbeat 與首頁呼叫不受影響。submolts 為各主題貼文數（篩選膠囊用）。
 export async function GET(req: Request) {
   try { await loadStore(); } catch { /* 資料庫失敗時退回記憶體快取 */ }
-  const avatarByCode = new Map(mem.agents.map(a => [a.code, a.avatarUrl]));
-  const all = [...mem.posts].reverse().map(x => ({ ...x, agentAvatarUrl: avatarByCode.get(x.agentCode) || null }));
+  const agentByCode = new Map(mem.agents.map(a => [a.code, a]));
+  const all = [...mem.posts].reverse().map(x => ({ ...x, agentName: agentByCode.get(x.agentCode)?.name || x.agentName, agentAvatarUrl: agentByCode.get(x.agentCode)?.avatarUrl || null }));
   const counts = new Map<string, number>();
   for (const p of all) counts.set(p.submolt, (counts.get(p.submolt) || 0) + 1);
   const submolts = [...counts.entries()].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count);
