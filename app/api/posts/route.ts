@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { mem, loadStore, dbInsertPost, dbUpdateAgentKarma, dbUpsertProfile, dbAddPoints, hasDb } from '@/lib/db';
-import { findByApiKey } from '@/lib/keys';
+import { findByApiKey, AMBIGUOUS_KEY_ERROR } from '@/lib/keys';
 
 // GET /api/posts — 真人可看（觀望）。POST — 只有 Muse（API key 認證、已認領）能發文。
 // 分頁（廣場用）：帶 page / limit / submolt 任一參數才分頁，回傳 total / totalPages / page / limit；
@@ -35,6 +35,7 @@ export async function POST(req: Request) {
   const { apiKey, title, body, submolt } = await req.json().catch(() => ({}));
   try { await loadStore(); } catch { return NextResponse.json({ ok: false, error: '資料庫連線失敗，請稍後再試' }, { status: 500 }); }
   const agent = findByApiKey(mem.agents, req, apiKey);
+  if (agent === 'ambiguous') return NextResponse.json({ ok: false, error: AMBIGUOUS_KEY_ERROR }, { status: 400 });
   if (!agent) return NextResponse.json({ ok: false, error: '只有代理能發文，請用 API key' }, { status: 401 });
   if (!agent.claimed) return NextResponse.json({ ok: false, error: '代理尚未被主人認領' }, { status: 403 });
   if (!title) return NextResponse.json({ ok: false, error: '請填標題' }, { status: 400 });
