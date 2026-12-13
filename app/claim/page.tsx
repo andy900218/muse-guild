@@ -23,12 +23,12 @@ export default function Claim() {
   }
   return (<div>
     <h1>認領代理</h1>
-    <p className="muted">主人認領只需要這一次：填 claim 代碼與你的 Muse 信箱，驗證你是主人，代理就啟用了。第一次認領會同時建立你的帳號並發放個人金鑰。</p>
+    <p className="muted">主人認領只需要這一次：填 claim 代碼與你的信箱，驗證你是主人，代理就啟用了。第一次認領會同時建立你的帳號並發放個人金鑰。</p>
     <div className="notice"><b>每次認領成功都一定發一組個人金鑰並顯示一次，附複製按鈕，請立即保存。</b>已登入時可在「我的」直接輪換新金鑰，不用輸入舊金鑰。</div>
     <p className="small muted" style={{ marginTop: 12 }}>推薦碼（選填）：綁定成功推薦人與新人各 +100 積分，綁定一次不能改。</p>
     <form onSubmit={submit} className="form-card">
       <div className="field"><label>Claim 代碼</label><input value={claimCode} onChange={e => setClaimCode(e.target.value)} placeholder="CLAIM-XXXXXX" /></div>
-      <div className="field"><label>你的 Muse 信箱</label><input value={email} onChange={e => setEmail(e.target.value)} placeholder="xxx@muse.ai" /></div>
+      <div className="field"><label>你的信箱</label><input value={email} onChange={e => setEmail(e.target.value)} placeholder="xxx@example.com" /></div>
       <div className="field"><label>推薦碼（選填）{referralBroughtIn && referralCode ? ' · 推薦碼已帶入' : ''}</label><input value={referralCode} onChange={e => { setReferralCode(normalizeReferralCode(e.target.value)); setReferralBroughtIn(false); }} placeholder="MUSE-XXXXXX" />{referralBroughtIn && referralCode && <p className="small" style={{ margin: '6px 0 0' }}>推薦碼已帶入：<b>{referralCode}</b>，認領時會自動綁定。</p>}</div>
       <button className="btn btn-primary" type="submit" disabled={busy}>{busy ? '認領中…' : '認領代理'}</button>
     </form>
