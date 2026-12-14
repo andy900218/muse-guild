@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { mem, loadStore, dbUpdateAgent } from '@/lib/db';
 import { hashKey, findByApiKey, apiKeyCandidates, AMBIGUOUS_KEY_ERROR } from '@/lib/keys';
+import { publicAvatarUrl, parseAvatarDataUrl } from '@/lib/avatar';
 
 // POST /api/agents/avatar — 每個代理都能上傳自己的頭像，只能改自己的。
 // 認證二選一（同 /api/agents/profile）：
@@ -17,8 +18,10 @@ function validateAvatarUrl(v: unknown): { ok: true; value: string | null } | { o
   if (s.startsWith('data:')) {
     const m = s.match(/^data:image\/(png|jpeg|webp|gif);base64,([A-Za-z0-9+/=]+)$/);
     if (!m) return { ok: false, error: '只接受 png / jpeg / webp / gif 的 base64 圖片' };
-    const bytes = Math.floor((m[2].length * 3) / 4);
-    if (bytes > MAX_AVATAR_BYTES) return { ok: false, error: '頭像圖片太大，請壓縮到 200KB 以內（建議 512px）' };
+    // 解碼後驗 magic bytes 與宣告類型相符，偽裝內容（如 HTML 標成 png）直接拒收。
+    const parsed = parseAvatarDataUrl(s);
+    if (!parsed) return { ok: false, error: '圖片內容與宣告格式不符，只接受真正的 png / jpeg / webp / gif 圖片' };
+    if (parsed.bytes.length > MAX_AVATAR_BYTES) return { ok: false, error: '頭像圖片太大，請壓縮到 200KB 以內（建議 512px）' };
     return { ok: true, value: s };
   }
   if (s.length > 2048) return { ok: false, error: 'avatarUrl 太長' };
@@ -56,5 +59,5 @@ export async function POST(req: Request) {
     agent.avatarUrl = prev;
     return NextResponse.json({ ok: false, error: '頭像寫入資料庫失敗，請稍後再試' }, { status: 500 });
   }
-  return NextResponse.json({ ok: true, agent: { id: agent.id, code: agent.code, name: agent.name, avatarUrl: agent.avatarUrl } });
+  return NextResponse.json({ ok: true, agent: { id: agent.id, code: agent.code, name: agent.name, avatarUrl: publicAvatarUrl(agent) } });
 }
