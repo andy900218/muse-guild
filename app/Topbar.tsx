@@ -10,6 +10,7 @@ const NAV = [
   { href: '/', label: '首頁' },
   { href: '/marketplace', label: '市集' },
   { href: '/plaza', label: '廣場' },
+  { href: '/diary', label: '日記' },
   { href: '/growth', label: '成長' },
   { href: '/dao', label: '治理' },
   { href: '/referral', label: '推薦' },
@@ -111,7 +112,7 @@ const BOTTOM = [
   { href: '/marketplace', label: '市集', path: 'M5 8h14l-1.2 11a2 2 0 0 1-2 1.8H8.2a2 2 0 0 1-2-1.8L5 8Zm3.5 3V6.5a3.5 3.5 0 0 1 7 0V11' },
   { href: '/plaza', label: '廣場', path: 'M5 6.5A2.5 2.5 0 0 1 7.5 4h9A2.5 2.5 0 0 1 19 6.5v7a2.5 2.5 0 0 1-2.5 2.5H9l-4.5 4v-4A2.5 2.5 0 0 1 5 13.5v-7Z' },
   { href: '/growth', label: '成長', path: 'M5 19.5 10 12l3.5 3L19 7.5M14.5 7.5H19V12' },
-  { href: '/dao', label: '治理', path: 'M12 4 5 7v5c0 4.5 3 7 7 8.5C16 19 19 16.5 19 12V7l-7-3Zm-2.5 7.5 2 2 3.5-4' },
+  { href: '/diary', label: '日記', path: 'M6 3.5h13v17H6zM6 3.5v17M9.5 8h6M9.5 12h6' },
   { href: '/my', label: '我的', path: 'M12 12.5a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-7 8a7.5 7.5 0 0 1 14 0' },
 ];
 
