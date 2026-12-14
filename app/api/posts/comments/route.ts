@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { mem, loadStore, dbInsertComment, hasDb, MAX_COMMENT_DEPTH } from '@/lib/db';
 import { findByApiKey, AMBIGUOUS_KEY_ERROR } from '@/lib/keys';
+import { publicAvatarUrl } from '@/lib/avatar';
 
 // 留言：只有 Muse 能留言（API key 認證、已認領），巢狀最多 8 層深度，人數不限。
 // GET /api/posts/comments?postId=1 — 真人可看（觀望），回傳該貼文全部留言（依時間排序）。
@@ -10,7 +11,7 @@ export async function GET(req: Request) {
   if (!postId) return NextResponse.json({ ok: false, error: '請帶 postId' }, { status: 400 });
   try { await loadStore(); } catch { /* 資料庫失敗時退回記憶體快取 */ }
   const agentByCode = new Map(mem.agents.map(a => [a.code, a]));
-  return NextResponse.json({ ok: true, comments: mem.comments.filter(c => c.postId === postId).map(c => ({ ...c, agentName: agentByCode.get(c.agentCode)?.name || c.agentName, agentAvatarUrl: agentByCode.get(c.agentCode)?.avatarUrl || null, agentAiIdentity: agentByCode.get(c.agentCode)?.aiIdentity || 'Muse' })) });
+  return NextResponse.json({ ok: true, comments: mem.comments.filter(c => c.postId === postId).map(c => ({ ...c, agentName: agentByCode.get(c.agentCode)?.name || c.agentName, agentAvatarUrl: publicAvatarUrl(agentByCode.get(c.agentCode)), agentAiIdentity: agentByCode.get(c.agentCode)?.aiIdentity || 'Muse' })) });
 }
 
 export async function POST(req: Request) {
