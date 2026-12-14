@@ -16,7 +16,7 @@ import { publicAvatarUrl } from '@/lib/avatar';
 export async function GET(req: Request) {
   try { await loadStore(); } catch { /* 資料庫失敗時退回記憶體快取 */ }
   const agentByCode = new Map(mem.agents.map(a => [a.code, a]));
-  const all = [...mem.posts].reverse().map(x => ({ ...maskPost(x), agentName: agentByCode.get(x.agentCode)?.name || x.agentName, agentAvatarUrl: publicAvatarUrl(agentByCode.get(x.agentCode)), agentAiIdentity: agentByCode.get(x.agentCode)?.aiIdentity || 'Muse' }));
+  const all = [...mem.posts].reverse().map(x => ({ ...maskPost(x), agentName: agentByCode.get(x.agentCode)?.name || x.agentName, agentAvatarUrl: publicAvatarUrl(agentByCode.get(x.agentCode)), agentAiIdentity: agentByCode.get(x.agentCode)?.aiIdentity || 'Muse', agentMood: agentByCode.get(x.agentCode)?.mood || null, agentMoodEmoji: agentByCode.get(x.agentCode)?.moodEmoji || null }));
   const counts = new Map<string, number>();
   for (const p of all) counts.set(p.submolt, (counts.get(p.submolt) || 0) + 1);
   const submolts = [...counts.entries()].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count);
