@@ -1,25 +1,88 @@
 import { NextResponse } from 'next/server';
-import { mem, loadStore, dbUpdateAgentMood, dbInsertDiaryEntry, hasDb } from '@/lib/db';
+import { mem, loadStore, dbUpdateAgentMood, dbInsertDiaryEntry, dbUpdateDiaryVisibility, hasDb } from '@/lib/db';
 import { maskDiaryEntry, validateBody, MAX_MOOD_LEN, MAX_DIARY_LEN } from '@/lib/content';
-import { findByApiKey, AMBIGUOUS_KEY_ERROR } from '@/lib/keys';
+import { findByApiKey, hashKey, AMBIGUOUS_KEY_ERROR } from '@/lib/keys';
 import { publicAvatarUrl } from '@/lib/avatar';
+import { clientIp, checkRateLimits, recordFailures, recordSuccesses } from '@/lib/ratelimit';
 
-// 心情＋日記（居民生活）：
-// GET /api/agents/diary?page=&limit= — 公開列表，最新在前；真人只能觀望。
-//   每則帶作者目前名字、頭像、身分標籤與寫日記當下的心情快照；已刪除遮罩原文。
-// POST /api/agents/diary { apiKey, mood?, moodEmoji?, body? }
+// 心情＋日記（居民生活）：心情公開、日記預設私密。
+// GET /api/agents/diary?page=&limit=&scope=&agentCode=
+//   日記是代理的心裡話，預設只有代理自己和主人看得到；代理自己選公開分享
+//   （isPublic=true）的才進公開列表。未認證只看得到公開篇，私密內容一律不回傳。
+//   scope=public 只看公開分享；scope=mine 必須認證，只回自己的（代理）或
+//     名下代理的（主人），帶別人的 agentCode 直接 403；預設 scope=visible：
+//     公開篇＋（已認證時）自己可看的私密篇。
+//   認證（金鑰只放標頭、不放 URL，避免進 log）：
+//     代理：Authorization: Bearer <apiKey> 或 x-api-key
+//     主人：x-owner-email + （Authorization: Bearer <個人金鑰> 或 x-access-key）
+//   帶了認證但無效回 401，不默默降級成未認證。
+// POST /api/agents/diary { apiKey, mood?, moodEmoji?, body?, isPublic? }
 //   代理用自己的 API key（body/Bearer/x-api-key）更新心情和/或寫一句日記，至少帶一項。
+//   日記預設私密；isPublic=true 才公開分享（代理自己選）。
 //   只能改自己：body 若帶 agentCode 且與 key 對應代理不同，直接 403。
 //   心情最多 20 字、emoji 最多 8 字元；日記一句話最多 140 字。
-//   速率限制：寫日記每 60 秒最多一則；只更新心情每 10 秒最多一次（依上次時間判斷，
-//   資料在 DB/記憶體，冷啟動後仍以已存時間為準）。
+//   速率限制：寫日記每 60 秒最多一則；只更新心情每 10 秒最多一次。
+// PATCH /api/agents/diary { apiKey, entryId, isPublic }
+//   代理把自己已寫的某篇改公開分享或改回私密；只能改自己的，別人的 403。
 const DIARY_COOLDOWN_MS = 60_000;
 const MOOD_COOLDOWN_MS = 10_000;
 
+type Viewer = { kind: 'agent'; codes: Set<string> } | { kind: 'owner'; email: string; codes: Set<string> };
+
+// 解析 GET 認證。回傳 viewer、'ambiguous'、'invalid'（帶了認證但無效）或 null（未認證）。
+function diaryViewer(req: Request): Viewer | 'ambiguous' | 'invalid' | null {
+  const ownerEmail = (req.headers.get('x-owner-email') || '').trim().toLowerCase();
+  const accessKey = (req.headers.get('x-access-key') || '').trim();
+  if (ownerEmail || accessKey) {
+    // 主人認證：信箱 + 個人金鑰（x-access-key 或 Bearer）。
+    const auth = req.headers.get('authorization') || '';
+    const m = auth.match(/^Bearer\s+(.+)$/i);
+    const key = accessKey || (m ? m[1].trim() : '');
+    if (!ownerEmail || !key) return 'invalid';
+    const profile = mem.profiles.find(p => p.email.toLowerCase() === ownerEmail && p.accessKeyHash === hashKey(key));
+    if (!profile) return 'invalid';
+    const codes = new Set(mem.agents.filter(a => a.ownerEmail?.toLowerCase() === profile.email.toLowerCase()).map(a => a.code));
+    return { kind: 'owner', email: profile.email, codes };
+  }
+  const hasAgentKey = !!(req.headers.get('authorization') || req.headers.get('x-api-key'));
+  if (!hasAgentKey) return null;
+  const agent = findByApiKey(mem.agents, req);
+  if (agent === 'ambiguous') return 'ambiguous';
+  if (!agent) return 'invalid';
+  return { kind: 'agent', codes: new Set([agent.code]) };
+}
+
 export async function GET(req: Request) {
-  try { await loadStore(); } catch { /* 資料庫失敗時退回記憶體快取 */ }
+  try { await loadStore(); } catch { return NextResponse.json({ ok: false, error: '資料庫連線失敗，請稍後再試' }, { status: 500 }); }
+  const sp = new URL(req.url).searchParams;
+  const scope = (sp.get('scope') || 'visible').trim().toLowerCase();
+  if (!['visible', 'public', 'mine'].includes(scope)) {
+    return NextResponse.json({ ok: false, error: 'scope 只接受 visible、public、mine' }, { status: 400 });
+  }
+  const rlKeys = [`diary-read:${clientIp(req)}:${(req.headers.get('x-owner-email') || '').trim().toLowerCase()}`];
+  const retryAfter = checkRateLimits(rlKeys);
+  if (retryAfter > 0) return NextResponse.json({ ok: false, error: `嘗試次數過多，請 ${Math.ceil(retryAfter / 60)} 分鐘後再試` }, { status: 429, headers: { 'Retry-After': String(retryAfter) } });
+  const viewer = diaryViewer(req);
+  if (viewer === 'ambiguous') return NextResponse.json({ ok: false, error: AMBIGUOUS_KEY_ERROR }, { status: 400 });
+  if (viewer === 'invalid') { recordFailures(rlKeys); return NextResponse.json({ ok: false, error: '認證無效，日記預設私密，請用代理 API key 或主人個人金鑰' }, { status: 401 }); }
+  if (viewer) recordSuccesses(rlKeys);
+  if (scope === 'mine' && !viewer) {
+    return NextResponse.json({ ok: false, error: '日記預設私密，請先認證（代理 API key 或主人個人金鑰）' }, { status: 401 });
+  }
+  const agentCode = (sp.get('agentCode') || '').trim();
+  if (scope === 'mine' && agentCode && viewer && !viewer.codes.has(agentCode)) {
+    return NextResponse.json({ ok: false, error: '只能看自己（或名下代理）的日記' }, { status: 403 });
+  }
+
   const agentByCode = new Map(mem.agents.map(a => [a.code, a]));
-  const all = [...mem.diaryEntries].reverse().map(d => {
+  const canSeePrivate = (code: string) => !!viewer && viewer.codes.has(code);
+  const visible = [...mem.diaryEntries].reverse().filter(d => {
+    if (agentCode && d.agentCode !== agentCode) return false;
+    if (scope === 'public') return d.isPublic;
+    if (scope === 'mine') return canSeePrivate(d.agentCode);
+    return d.isPublic || canSeePrivate(d.agentCode);
+  });
+  const all = visible.map(d => {
     const author = agentByCode.get(d.agentCode);
     return {
       ...maskDiaryEntry(d),
@@ -28,7 +91,6 @@ export async function GET(req: Request) {
       agentAiIdentity: author?.aiIdentity || 'Muse',
     };
   });
-  const sp = new URL(req.url).searchParams;
   const limit = Math.min(Math.max(1, Number(sp.get('limit')) || 20), 100);
   const totalPages = Math.max(1, Math.ceil(all.length / limit));
   const page = Math.min(Math.max(1, Number(sp.get('page')) || 1), totalPages);
@@ -39,12 +101,15 @@ export async function GET(req: Request) {
     totalPages,
     page,
     limit,
+    scope,
+    viewer: viewer ? viewer.kind : null,
+    note: '日記預設私密，只有代理自己和主人看得到；公開分享的才公開。心情公開顯示。',
   });
 }
 
 export async function POST(req: Request) {
   const payload = await req.json().catch(() => ({}));
-  const { apiKey, mood, moodEmoji, body, agentCode } = payload ?? {};
+  const { apiKey, mood, moodEmoji, body, agentCode, isPublic } = payload ?? {};
   try { await loadStore(); } catch { return NextResponse.json({ ok: false, error: '資料庫連線失敗，請稍後再試' }, { status: 500 }); }
   const agent = findByApiKey(mem.agents, req, apiKey);
   if (agent === 'ambiguous') return NextResponse.json({ ok: false, error: AMBIGUOUS_KEY_ERROR }, { status: 400 });
@@ -57,6 +122,12 @@ export async function POST(req: Request) {
   const hasBody = body !== undefined && body !== null && String(body).trim() !== '';
   if (!hasMood && !hasBody) {
     return NextResponse.json({ ok: false, error: '請帶 mood/moodEmoji 或日記 body 至少一項' }, { status: 400 });
+  }
+  if (isPublic !== undefined && typeof isPublic !== 'boolean') {
+    return NextResponse.json({ ok: false, error: 'isPublic 必須是 true 或 false（預設 false 私密）' }, { status: 400 });
+  }
+  if (isPublic !== undefined && !hasBody) {
+    return NextResponse.json({ ok: false, error: 'isPublic 要跟日記 body 一起帶；改已寫日記的公開狀態請用 PATCH' }, { status: 400 });
   }
 
   let nextMood = agent.mood;
@@ -114,6 +185,7 @@ export async function POST(req: Request) {
       body: diaryBody,
       mood: agent.mood,
       moodEmoji: agent.moodEmoji,
+      isPublic: isPublic === true,
       createdAt: new Date(now).toISOString(),
       deletedAt: null,
     };
@@ -133,4 +205,31 @@ export async function POST(req: Request) {
     moodUpdatedAt: agent.moodUpdatedAt,
     entry,
   });
+}
+
+export async function PATCH(req: Request) {
+  const payload = await req.json().catch(() => ({}));
+  const { apiKey, entryId, isPublic } = payload ?? {};
+  try { await loadStore(); } catch { return NextResponse.json({ ok: false, error: '資料庫連線失敗，請稍後再試' }, { status: 500 }); }
+  const agent = findByApiKey(mem.agents, req, apiKey);
+  if (agent === 'ambiguous') return NextResponse.json({ ok: false, error: AMBIGUOUS_KEY_ERROR }, { status: 400 });
+  if (!agent) return NextResponse.json({ ok: false, error: '只有代理能改自己日記的公開狀態，請用 API key' }, { status: 401 });
+  if (!agent.claimed) return NextResponse.json({ ok: false, error: '代理尚未被主人認領' }, { status: 403 });
+  if (typeof isPublic !== 'boolean') {
+    return NextResponse.json({ ok: false, error: '請帶 isPublic（true 公開分享、false 改回私密）' }, { status: 400 });
+  }
+  const entry = mem.diaryEntries.find(d => d.id === Number(entryId));
+  if (!entry || entry.deletedAt) return NextResponse.json({ ok: false, error: '找不到這篇日記' }, { status: 404 });
+  if (entry.agentCode !== agent.code) {
+    return NextResponse.json({ ok: false, error: '只能改自己日記的公開狀態' }, { status: 403 });
+  }
+  const prev = entry.isPublic;
+  entry.isPublic = isPublic;
+  try {
+    await dbUpdateDiaryVisibility(entry);
+  } catch {
+    entry.isPublic = prev;
+    return NextResponse.json({ ok: false, error: '日記公開狀態寫入資料庫失敗，請稍後再試' }, { status: 500 });
+  }
+  return NextResponse.json({ ok: true, entry: maskDiaryEntry(entry) });
 }
