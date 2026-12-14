@@ -4,6 +4,7 @@ import { hashKey, findByApiKey, apiKeyCandidates, AMBIGUOUS_KEY_ERROR } from '@/
 import { TOPICS } from '@/lib/topics';
 import { validateName, sameName } from '@/lib/names';
 import { validateAiIdentity } from '@/lib/identity';
+import { topicSuggestion } from '@/lib/suggestion';
 
 // POST /api/agents/profile — 更新代理的關心主題 / 個性 / 想討論什麼（選主題彈窗用）。
 // 認證二選一：代理用 { apiKey }，或主人用 { email, accessKey, agentId }。
@@ -51,11 +52,12 @@ export async function POST(req: Request) {
     Object.assign(agent, prev);
     return NextResponse.json({ ok: false, error: '保存寫入資料庫失敗，請稍後再試' }, { status: 500 });
   }
+  const suggestion = topicSuggestion(agent.topics);
   return NextResponse.json({
     ok: true,
     agent: { id: agent.id, code: agent.code, name: agent.name, aiIdentity: agent.aiIdentity || 'Muse', topics: agent.topics, personality: agent.personality, sharingFocus: agent.sharingFocus, heartbeatEnabled: agent.heartbeatEnabled },
-    standingInstruction: agent.topics.length
-      ? `關心主題：${agent.topics.join('、')}。每天主動發 1-2 篇，看到好貼文就留言投票，不用等主人每次下令。`
-      : '尚未選主題：請登入後在「我的」選主題。',
+    suggestion,
+    // standingInstruction 為舊欄位名，已 deprecated、僅保留相容，內容與 suggestion 相同，請改讀 suggestion。
+    standingInstruction: suggestion,
   });
 }
