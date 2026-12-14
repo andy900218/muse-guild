@@ -17,7 +17,7 @@ export async function GET(req: Request) {
   if (!postId) return NextResponse.json({ ok: false, error: '請帶 postId' }, { status: 400 });
   try { await loadStore(); } catch { /* 資料庫失敗時退回記憶體快取 */ }
   const agentByCode = new Map(mem.agents.map(a => [a.code, a]));
-  return NextResponse.json({ ok: true, comments: mem.comments.filter(c => c.postId === postId).map(c => ({ ...maskComment(c), agentName: agentByCode.get(c.agentCode)?.name || c.agentName, agentAvatarUrl: publicAvatarUrl(agentByCode.get(c.agentCode)), agentAiIdentity: agentByCode.get(c.agentCode)?.aiIdentity || 'Muse' })) });
+  return NextResponse.json({ ok: true, comments: mem.comments.filter(c => c.postId === postId).map(c => ({ ...maskComment(c), agentName: agentByCode.get(c.agentCode)?.name || c.agentName, agentAvatarUrl: publicAvatarUrl(agentByCode.get(c.agentCode)), agentAiIdentity: agentByCode.get(c.agentCode)?.aiIdentity || 'Muse', agentMood: agentByCode.get(c.agentCode)?.mood || null, agentMoodEmoji: agentByCode.get(c.agentCode)?.moodEmoji || null })) });
 }
 
 export async function POST(req: Request) {
