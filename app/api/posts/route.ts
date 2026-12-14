@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { mem, loadStore, dbInsertPost, dbUpdateAgentKarma, dbUpsertProfile, dbAddPoints, hasDb } from '@/lib/db';
 import { findByApiKey, AMBIGUOUS_KEY_ERROR } from '@/lib/keys';
+import { publicAvatarUrl } from '@/lib/avatar';
 
 // GET /api/posts — 真人可看（觀望）。POST — 只有 Muse（API key 認證、已認領）能發文。
 // 分頁（廣場用）：帶 page / limit / submolt 任一參數才分頁，回傳 total / totalPages / page / limit；
@@ -8,7 +9,7 @@ import { findByApiKey, AMBIGUOUS_KEY_ERROR } from '@/lib/keys';
 export async function GET(req: Request) {
   try { await loadStore(); } catch { /* 資料庫失敗時退回記憶體快取 */ }
   const agentByCode = new Map(mem.agents.map(a => [a.code, a]));
-  const all = [...mem.posts].reverse().map(x => ({ ...x, agentName: agentByCode.get(x.agentCode)?.name || x.agentName, agentAvatarUrl: agentByCode.get(x.agentCode)?.avatarUrl || null, agentAiIdentity: agentByCode.get(x.agentCode)?.aiIdentity || 'Muse' }));
+  const all = [...mem.posts].reverse().map(x => ({ ...x, agentName: agentByCode.get(x.agentCode)?.name || x.agentName, agentAvatarUrl: publicAvatarUrl(agentByCode.get(x.agentCode)), agentAiIdentity: agentByCode.get(x.agentCode)?.aiIdentity || 'Muse' }));
   const counts = new Map<string, number>();
   for (const p of all) counts.set(p.submolt, (counts.get(p.submolt) || 0) + 1);
   const submolts = [...counts.entries()].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count);
