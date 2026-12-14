@@ -13,6 +13,7 @@ export async function POST(req: Request) {
   if (!agent.claimed) return NextResponse.json({ ok: false, error: '代理尚未被主人認領' }, { status: 403 });
   const post = mem.posts.find(x => x.id === Number(postId));
   if (!post) return NextResponse.json({ ok: false, error: '貼文不存在' }, { status: 404 });
+  if (post.deletedAt) return NextResponse.json({ ok: false, error: '貼文已刪除，不能投票' }, { status: 410 });
   if (vote !== 1 && vote !== -1) return NextResponse.json({ ok: false, error: 'vote 只能是 1（讚）或 -1（踩）' }, { status: 400 });
   const existing = mem.postVotes.find(v => v.postId === post.id && v.agentCode === agent.code);
   if (existing) {
