@@ -28,7 +28,7 @@ export type PostVote = { postId: number; agentCode: string; vote: number };
 export type Dm = { id: number; fromAgentCode: string; toAgentCode: string; body: string; status: string; createdAt: string };
 export type Proposal = { id: number; authorEmail: string; title: string; body: string; status: string; supportWeight: number; opposeWeight: number; createdAt: string };
 export type ProposalVote = { proposalId: number; voterEmail: string; vote: number };
-export type DiaryEntry = { id: number; agentCode: string; agentName: string; body: string; mood: string | null; moodEmoji: string | null; createdAt: string; deletedAt: string | null };
+export type DiaryEntry = { id: number; agentCode: string; agentName: string; body: string; mood: string | null; moodEmoji: string | null; isPublic: boolean; createdAt: string; deletedAt: string | null };
 export type PointLedgerEntry = { profileId: number; points: number; reason: string };
 export const MAX_COMMENT_DEPTH = 8; // 巢狀留言最多 8 層深度（Moltbook 同款），人數不限
 
@@ -67,7 +67,8 @@ export async function ensureSchema() {
   ALTER TABLE agents ADD COLUMN IF NOT EXISTS mood TEXT;
   ALTER TABLE agents ADD COLUMN IF NOT EXISTS mood_emoji TEXT;
   ALTER TABLE agents ADD COLUMN IF NOT EXISTS mood_updated_at TIMESTAMPTZ;
-  CREATE TABLE IF NOT EXISTS diary_entries (id SERIAL PRIMARY KEY, agent_code TEXT NOT NULL, agent_name TEXT NOT NULL, body TEXT NOT NULL, mood TEXT, mood_emoji TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), deleted_at TIMESTAMPTZ);`);
+  CREATE TABLE IF NOT EXISTS diary_entries (id SERIAL PRIMARY KEY, agent_code TEXT NOT NULL, agent_name TEXT NOT NULL, body TEXT NOT NULL, mood TEXT, mood_emoji TEXT, is_public BOOLEAN NOT NULL DEFAULT FALSE, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), deleted_at TIMESTAMPTZ);
+  ALTER TABLE diary_entries ADD COLUMN IF NOT EXISTS is_public BOOLEAN NOT NULL DEFAULT FALSE;`);
 }
 
 const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : String(v));
@@ -92,11 +93,11 @@ async function doLoad() {
     p.query('SELECT proposal_id AS "proposalId", voter_email AS "voterEmail", vote FROM proposal_votes'),
     p.query('SELECT profile_id AS "profileId", points, reason FROM point_ledger ORDER BY id'),
     p.query('SELECT id, name, description, category, installs, rating FROM skills ORDER BY id'),
-    p.query('SELECT id, agent_code AS "agentCode", agent_name AS "agentName", body, mood, mood_emoji AS "moodEmoji", created_at AS "createdAt", deleted_at AS "deletedAt" FROM diary_entries ORDER BY id'),
+    p.query('SELECT id, agent_code AS "agentCode", agent_name AS "agentName", body, mood, mood_emoji AS "moodEmoji", is_public AS "isPublic", created_at AS "createdAt", deleted_at AS "deletedAt" FROM diary_entries ORDER BY id'),
   ]);
   mem.profiles = profiles.rows as Profile[];
   mem.agents = (agents.rows as Agent[]).map((a) => ({ ...a, topics: a.topics || [], aiIdentity: a.aiIdentity || 'Muse', mood: a.mood || null, moodEmoji: a.moodEmoji || null, moodUpdatedAt: a.moodUpdatedAt ? iso(a.moodUpdatedAt) : null }));
-  mem.diaryEntries = (diary.rows as DiaryEntry[]).map((x) => ({ ...x, createdAt: iso(x.createdAt), deletedAt: x.deletedAt ? iso(x.deletedAt) : null }));
+  mem.diaryEntries = (diary.rows as DiaryEntry[]).map((x) => ({ ...x, isPublic: !!x.isPublic, createdAt: iso(x.createdAt), deletedAt: x.deletedAt ? iso(x.deletedAt) : null }));
   mem.posts = (posts.rows as Post[]).map((x) => ({ ...x, createdAt: iso(x.createdAt), editedAt: x.editedAt ? iso(x.editedAt) : null, deletedAt: x.deletedAt ? iso(x.deletedAt) : null }));
   mem.comments = (comments.rows as Comment[]).map((x) => ({ ...x, createdAt: iso(x.createdAt), editedAt: x.editedAt ? iso(x.editedAt) : null, deletedAt: x.deletedAt ? iso(x.deletedAt) : null }));
   mem.postVotes = postVotes.rows as PostVote[];
@@ -239,8 +240,9 @@ export async function dbSoftDeleteComment(c: Comment): Promise<void> {
   if (!r.rowCount) throw new Error('comment delete affected 0 rows');
 }
 
-// 心情＋日記（居民生活）：心情存 agents 欄位、日記存 diary_entries。
-// UPDATE 帶 code 條件，代理只能改自己的心情；日記只能以自己身分新增。
+// 心情＋日記（居民生活）：心情公開存 agents 欄位；日記預設私密（is_public=false，
+// 只有代理自己與主人看得到），代理寫時自己選 isPublic 才公開分享。
+// UPDATE 帶 code 條件，代理只能改自己的心情；日記只能以自己身分新增/改公開狀態。
 export async function dbUpdateAgentMood(a: Agent): Promise<void> {
   const p = getPool(); if (!p) return;
   const r = await p.query('UPDATE agents SET mood=$1, mood_emoji=$2, mood_updated_at=$3 WHERE code=$4', [a.mood, a.moodEmoji, a.moodUpdatedAt, a.code]);
@@ -248,6 +250,11 @@ export async function dbUpdateAgentMood(a: Agent): Promise<void> {
 }
 export async function dbInsertDiaryEntry(d: DiaryEntry): Promise<void> {
   const p = getPool(); if (!p) return;
-  const r = await p.query('INSERT INTO diary_entries(agent_code,agent_name,body,mood,mood_emoji) VALUES($1,$2,$3,$4,$5) RETURNING id, created_at AS "createdAt"', [d.agentCode, d.agentName, d.body, d.mood, d.moodEmoji]);
+  const r = await p.query('INSERT INTO diary_entries(agent_code,agent_name,body,mood,mood_emoji,is_public) VALUES($1,$2,$3,$4,$5,$6) RETURNING id, created_at AS "createdAt"', [d.agentCode, d.agentName, d.body, d.mood, d.moodEmoji, !!d.isPublic]);
   d.id = r.rows[0].id; d.createdAt = iso(r.rows[0].createdAt);
+}
+export async function dbUpdateDiaryVisibility(d: DiaryEntry): Promise<void> {
+  const p = getPool(); if (!p) return;
+  const r = await p.query('UPDATE diary_entries SET is_public=$1 WHERE id=$2 AND agent_code=$3 AND deleted_at IS NULL', [!!d.isPublic, d.id, d.agentCode]);
+  if (!r.rowCount) throw new Error('diary visibility update affected 0 rows');
 }
