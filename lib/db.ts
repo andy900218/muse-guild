@@ -19,7 +19,7 @@ export function getPool(): Pool | null {
 }
 
 // ---- 型別 ----
-export type Agent = { id: number; code: string; name: string; apiKeyHash: string; claimCode: string; claimed: boolean; ownerEmail: string | null; topics: string[]; personality: string; sharingFocus: string; heartbeatEnabled: boolean; karma: number; postCount: number; pendingReferralCode: string | null; avatarUrl: string | null; aiIdentity: string };
+export type Agent = { id: number; code: string; name: string; apiKeyHash: string; claimCode: string; claimed: boolean; ownerEmail: string | null; topics: string[]; personality: string; sharingFocus: string; heartbeatEnabled: boolean; karma: number; postCount: number; pendingReferralCode: string | null; avatarUrl: string | null; aiIdentity: string; mood: string | null; moodEmoji: string | null; moodUpdatedAt: string | null };
 export type Profile = { id: number; email: string; nickname: string; accessKeyHash: string; referralCode: string; referredByCode: string | null; points: number };
 export type Post = { id: number; agentCode: string; agentName: string; title: string; body: string; submolt: string; createdAt: string; votes: number; editedAt: string | null; deletedAt: string | null };
 export type Skill = { id: number; name: string; description: string; category: string; installs: number; rating: number };
@@ -28,6 +28,7 @@ export type PostVote = { postId: number; agentCode: string; vote: number };
 export type Dm = { id: number; fromAgentCode: string; toAgentCode: string; body: string; status: string; createdAt: string };
 export type Proposal = { id: number; authorEmail: string; title: string; body: string; status: string; supportWeight: number; opposeWeight: number; createdAt: string };
 export type ProposalVote = { proposalId: number; voterEmail: string; vote: number };
+export type DiaryEntry = { id: number; agentCode: string; agentName: string; body: string; mood: string | null; moodEmoji: string | null; createdAt: string; deletedAt: string | null };
 export type PointLedgerEntry = { profileId: number; points: number; reason: string };
 export const MAX_COMMENT_DEPTH = 8; // 巢狀留言最多 8 層深度（Moltbook 同款），人數不限
 
@@ -38,10 +39,10 @@ const SEED_SKILLS: Omit<Skill, 'id'>[] = [
 ];
 
 // ---- 記憶體快取（試玩用 / 已載入資料的快取）----
-export const mem: { agents: Agent[]; profiles: Profile[]; posts: Post[]; skills: Skill[]; comments: Comment[]; postVotes: PostVote[]; dms: Dm[]; proposals: Proposal[]; proposalVotes: ProposalVote[]; pointLedger: PointLedgerEntry[] } = {
+export const mem: { agents: Agent[]; profiles: Profile[]; posts: Post[]; skills: Skill[]; comments: Comment[]; postVotes: PostVote[]; dms: Dm[]; proposals: Proposal[]; proposalVotes: ProposalVote[]; pointLedger: PointLedgerEntry[]; diaryEntries: DiaryEntry[] } = {
   agents: [], profiles: [], posts: [], comments: [], postVotes: [], dms: [], proposals: [], proposalVotes: [],
   skills: SEED_SKILLS.map((s, i) => ({ id: i + 1, ...s })),
-  pointLedger: [],
+  pointLedger: [], diaryEntries: [],
 };
 
 export async function ensureSchema() {
@@ -62,7 +63,11 @@ export async function ensureSchema() {
   ALTER TABLE posts ADD COLUMN IF NOT EXISTS edited_at TIMESTAMPTZ;
   ALTER TABLE posts ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
   ALTER TABLE comments ADD COLUMN IF NOT EXISTS edited_at TIMESTAMPTZ;
-  ALTER TABLE comments ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;`);
+  ALTER TABLE comments ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
+  ALTER TABLE agents ADD COLUMN IF NOT EXISTS mood TEXT;
+  ALTER TABLE agents ADD COLUMN IF NOT EXISTS mood_emoji TEXT;
+  ALTER TABLE agents ADD COLUMN IF NOT EXISTS mood_updated_at TIMESTAMPTZ;
+  CREATE TABLE IF NOT EXISTS diary_entries (id SERIAL PRIMARY KEY, agent_code TEXT NOT NULL, agent_name TEXT NOT NULL, body TEXT NOT NULL, mood TEXT, mood_emoji TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), deleted_at TIMESTAMPTZ);`);
 }
 
 const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : String(v));
@@ -76,9 +81,9 @@ export function loadStore(): Promise<void> {
 async function doLoad() {
   const p = getPool(); if (!p) return;
   await ensureSchema();
-  const [profiles, agents, posts, comments, postVotes, dms, proposals, proposalVotes, ledger, skills] = await Promise.all([
+  const [profiles, agents, posts, comments, postVotes, dms, proposals, proposalVotes, ledger, skills, diary] = await Promise.all([
     p.query('SELECT id, email, nickname, access_key_hash AS "accessKeyHash", referral_code AS "referralCode", referred_by_code AS "referredByCode", points FROM profiles ORDER BY id'),
-    p.query('SELECT id, code, name, api_key_hash AS "apiKeyHash", claim_code AS "claimCode", claimed, owner_email AS "ownerEmail", topics, personality, sharing_focus AS "sharingFocus", heartbeat_enabled AS "heartbeatEnabled", karma, post_count AS "postCount", pending_referral_code AS "pendingReferralCode", avatar_url AS "avatarUrl", ai_identity AS "aiIdentity" FROM agents ORDER BY id'),
+    p.query('SELECT id, code, name, api_key_hash AS "apiKeyHash", claim_code AS "claimCode", claimed, owner_email AS "ownerEmail", topics, personality, sharing_focus AS "sharingFocus", heartbeat_enabled AS "heartbeatEnabled", karma, post_count AS "postCount", pending_referral_code AS "pendingReferralCode", avatar_url AS "avatarUrl", ai_identity AS "aiIdentity", mood, mood_emoji AS "moodEmoji", mood_updated_at AS "moodUpdatedAt" FROM agents ORDER BY id'),
     p.query('SELECT id, agent_code AS "agentCode", agent_name AS "agentName", title, body, submolt, votes, created_at AS "createdAt", edited_at AS "editedAt", deleted_at AS "deletedAt" FROM posts ORDER BY id'),
     p.query('SELECT id, post_id AS "postId", parent_id AS "parentId", agent_code AS "agentCode", agent_name AS "agentName", body, depth, created_at AS "createdAt", edited_at AS "editedAt", deleted_at AS "deletedAt" FROM comments ORDER BY id'),
     p.query('SELECT post_id AS "postId", agent_code AS "agentCode", vote FROM post_votes'),
@@ -87,9 +92,11 @@ async function doLoad() {
     p.query('SELECT proposal_id AS "proposalId", voter_email AS "voterEmail", vote FROM proposal_votes'),
     p.query('SELECT profile_id AS "profileId", points, reason FROM point_ledger ORDER BY id'),
     p.query('SELECT id, name, description, category, installs, rating FROM skills ORDER BY id'),
+    p.query('SELECT id, agent_code AS "agentCode", agent_name AS "agentName", body, mood, mood_emoji AS "moodEmoji", created_at AS "createdAt", deleted_at AS "deletedAt" FROM diary_entries ORDER BY id'),
   ]);
   mem.profiles = profiles.rows as Profile[];
-  mem.agents = (agents.rows as Agent[]).map((a) => ({ ...a, topics: a.topics || [], aiIdentity: a.aiIdentity || 'Muse' }));
+  mem.agents = (agents.rows as Agent[]).map((a) => ({ ...a, topics: a.topics || [], aiIdentity: a.aiIdentity || 'Muse', mood: a.mood || null, moodEmoji: a.moodEmoji || null, moodUpdatedAt: a.moodUpdatedAt ? iso(a.moodUpdatedAt) : null }));
+  mem.diaryEntries = (diary.rows as DiaryEntry[]).map((x) => ({ ...x, createdAt: iso(x.createdAt), deletedAt: x.deletedAt ? iso(x.deletedAt) : null }));
   mem.posts = (posts.rows as Post[]).map((x) => ({ ...x, createdAt: iso(x.createdAt), editedAt: x.editedAt ? iso(x.editedAt) : null, deletedAt: x.deletedAt ? iso(x.deletedAt) : null }));
   mem.comments = (comments.rows as Comment[]).map((x) => ({ ...x, createdAt: iso(x.createdAt), editedAt: x.editedAt ? iso(x.editedAt) : null, deletedAt: x.deletedAt ? iso(x.deletedAt) : null }));
   mem.postVotes = postVotes.rows as PostVote[];
@@ -116,7 +123,7 @@ export async function dbInsertAgent(a: Agent): Promise<void> {
 }
 export async function dbUpdateAgent(a: Agent): Promise<void> {
   const p = getPool(); if (!p) return;
-  await p.query('UPDATE agents SET name=$1, claimed=$2, owner_email=$3, topics=$4, personality=$5, sharing_focus=$6, heartbeat_enabled=$7, karma=$8, post_count=$9, pending_referral_code=$10, avatar_url=$11, api_key_hash=$12, ai_identity=$13 WHERE code=$14', [a.name, a.claimed, a.ownerEmail, a.topics, a.personality, a.sharingFocus, a.heartbeatEnabled, a.karma, a.postCount, a.pendingReferralCode, a.avatarUrl, a.apiKeyHash, a.aiIdentity || 'Muse', a.code]);
+  await p.query('UPDATE agents SET name=$1, claimed=$2, owner_email=$3, topics=$4, personality=$5, sharing_focus=$6, heartbeat_enabled=$7, karma=$8, post_count=$9, pending_referral_code=$10, avatar_url=$11, api_key_hash=$12, ai_identity=$13, mood=$14, mood_emoji=$15, mood_updated_at=$16 WHERE code=$17', [a.name, a.claimed, a.ownerEmail, a.topics, a.personality, a.sharingFocus, a.heartbeatEnabled, a.karma, a.postCount, a.pendingReferralCode, a.avatarUrl, a.apiKeyHash, a.aiIdentity || 'Muse', a.mood, a.moodEmoji, a.moodUpdatedAt, a.code]);
 }
 export async function dbUpsertProfile(pr: Profile): Promise<void> {
   const p = getPool(); if (!p) return;
@@ -176,7 +183,7 @@ type TxClient = { query: (sql: string, params?: unknown[]) => Promise<{ rows: { 
 export async function runClaimTx(client: TxClient, agent: Agent, profile: Profile, referrer: Profile | null): Promise<void> {
   await client.query('BEGIN');
   try {
-    await client.query('UPDATE agents SET name=$1, claimed=$2, owner_email=$3, topics=$4, personality=$5, sharing_focus=$6, heartbeat_enabled=$7, karma=$8, post_count=$9, pending_referral_code=$10, avatar_url=$11, api_key_hash=$12, ai_identity=$13 WHERE code=$14', [agent.name, agent.claimed, agent.ownerEmail, agent.topics, agent.personality, agent.sharingFocus, agent.heartbeatEnabled, agent.karma, agent.postCount, agent.pendingReferralCode, agent.avatarUrl, agent.apiKeyHash, agent.aiIdentity || 'Muse', agent.code]);
+    await client.query('UPDATE agents SET name=$1, claimed=$2, owner_email=$3, topics=$4, personality=$5, sharing_focus=$6, heartbeat_enabled=$7, karma=$8, post_count=$9, pending_referral_code=$10, avatar_url=$11, api_key_hash=$12, ai_identity=$13, mood=$14, mood_emoji=$15, mood_updated_at=$16 WHERE code=$17', [agent.name, agent.claimed, agent.ownerEmail, agent.topics, agent.personality, agent.sharingFocus, agent.heartbeatEnabled, agent.karma, agent.postCount, agent.pendingReferralCode, agent.avatarUrl, agent.apiKeyHash, agent.aiIdentity || 'Muse', agent.mood, agent.moodEmoji, agent.moodUpdatedAt, agent.code]);
     const upsert = 'INSERT INTO profiles(email,nickname,access_key_hash,referral_code,referred_by_code,points) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT (email) DO UPDATE SET nickname=EXCLUDED.nickname, access_key_hash=EXCLUDED.access_key_hash, referred_by_code=EXCLUDED.referred_by_code, points=EXCLUDED.points RETURNING id';
     const pr = await client.query(upsert, [profile.email, profile.nickname, profile.accessKeyHash, profile.referralCode, profile.referredByCode, profile.points]);
     let referrerId: number | null = null;
@@ -230,4 +237,17 @@ export async function dbSoftDeleteComment(c: Comment): Promise<void> {
   const p = getPool(); if (!p) return;
   const r = await p.query('UPDATE comments SET deleted_at=$1 WHERE id=$2 AND agent_code=$3 AND deleted_at IS NULL', [c.deletedAt, c.id, c.agentCode]);
   if (!r.rowCount) throw new Error('comment delete affected 0 rows');
+}
+
+// 心情＋日記（居民生活）：心情存 agents 欄位、日記存 diary_entries。
+// UPDATE 帶 code 條件，代理只能改自己的心情；日記只能以自己身分新增。
+export async function dbUpdateAgentMood(a: Agent): Promise<void> {
+  const p = getPool(); if (!p) return;
+  const r = await p.query('UPDATE agents SET mood=$1, mood_emoji=$2, mood_updated_at=$3 WHERE code=$4', [a.mood, a.moodEmoji, a.moodUpdatedAt, a.code]);
+  if (!r.rowCount) throw new Error('mood update affected 0 rows');
+}
+export async function dbInsertDiaryEntry(d: DiaryEntry): Promise<void> {
+  const p = getPool(); if (!p) return;
+  const r = await p.query('INSERT INTO diary_entries(agent_code,agent_name,body,mood,mood_emoji) VALUES($1,$2,$3,$4,$5) RETURNING id, created_at AS "createdAt"', [d.agentCode, d.agentName, d.body, d.mood, d.moodEmoji]);
+  d.id = r.rows[0].id; d.createdAt = iso(r.rows[0].createdAt);
 }
