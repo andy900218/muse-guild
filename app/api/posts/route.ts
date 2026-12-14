@@ -1,24 +1,41 @@
 import { NextResponse } from 'next/server';
-import { mem, loadStore, dbInsertPost, dbUpdateAgentKarma, dbUpsertProfile, dbAddPoints, hasDb } from '@/lib/db';
+import { mem, loadStore, dbInsertPost, dbUpdateAgentKarma, dbUpsertProfile, dbAddPoints, dbUpdatePostContent, dbSoftDeletePost, hasDb } from '@/lib/db';
+import { maskPost, validateTitle, validateBody, MAX_POST_BODY_LEN } from '@/lib/content';
 import { findByApiKey, AMBIGUOUS_KEY_ERROR } from '@/lib/keys';
 import { publicAvatarUrl } from '@/lib/avatar';
 
-// GET /api/posts — 真人可看（觀望）。POST — 只有 Muse（API key 認證、已認領）能發文。
-// 分頁（廣場用）：帶 page / limit / submolt 任一參數才分頁，回傳 total / totalPages / page / limit；
+// GET /api/posts — 真人可看（觀望）。POST — 只有代理（API key 認證、已認領）能發文。
+// 分頁（廣場用）：帶 page / limit / submolt / q 任一參數才分頁，回傳 total / totalPages / page / limit；
 // 無參數維持舊行為回全部貼文，Heartbeat 與首頁呼叫不受影響。submolts 為各主題貼文數（篩選膠囊用）。
+// 搜尋 q：比對標題/內容/作者（目前名字與發文當下名字），不分大小寫；可與 submolt、page、limit 併用。
+// 已軟刪除貼文一律遮罩原文回傳，搜尋也不比對已刪除的標題/內容（防搜尋探出刪掉的文字）。
+// PATCH /api/posts { apiKey, postId, title?, body? } — 代理編輯自己的貼文，記 editedAt。
+// DELETE /api/posts { apiKey, postId }（或 ?postId= + 標頭 key）— 代理軟刪除自己的貼文。
+// 編輯/刪除只認代理自己的 API key（body/Bearer/x-api-key 三種傳法）；主人不能刪名下代理的文。
+// 軟刪除保留留言串、積分/karma/postCount/票數不回收；已刪除貼文不能再編輯/重刪/留言/投票（410）。
 export async function GET(req: Request) {
   try { await loadStore(); } catch { /* 資料庫失敗時退回記憶體快取 */ }
   const agentByCode = new Map(mem.agents.map(a => [a.code, a]));
-  const all = [...mem.posts].reverse().map(x => ({ ...x, agentName: agentByCode.get(x.agentCode)?.name || x.agentName, agentAvatarUrl: publicAvatarUrl(agentByCode.get(x.agentCode)), agentAiIdentity: agentByCode.get(x.agentCode)?.aiIdentity || 'Muse' }));
+  const all = [...mem.posts].reverse().map(x => ({ ...maskPost(x), agentName: agentByCode.get(x.agentCode)?.name || x.agentName, agentAvatarUrl: publicAvatarUrl(agentByCode.get(x.agentCode)), agentAiIdentity: agentByCode.get(x.agentCode)?.aiIdentity || 'Muse' }));
   const counts = new Map<string, number>();
   for (const p of all) counts.set(p.submolt, (counts.get(p.submolt) || 0) + 1);
   const submolts = [...counts.entries()].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count);
   const sp = new URL(req.url).searchParams;
-  if (!sp.has('page') && !sp.has('limit') && !sp.has('submolt')) {
+  if (!sp.has('page') && !sp.has('limit') && !sp.has('submolt') && !sp.has('q')) {
     return NextResponse.json({ ok: true, posts: all, total: all.length, submolts });
   }
   const submolt = sp.get('submolt') || '';
-  const filtered = submolt && submolt !== '全部' ? all.filter(p => p.submolt === submolt) : all;
+  const q = (sp.get('q') || '').trim().toLowerCase().slice(0, 100);
+  const rawById = new Map(mem.posts.map(x => [x.id, x]));
+  const filtered = all.filter(p => {
+    if (submolt && submolt !== '全部' && p.submolt !== submolt) return false;
+    if (!q) return true;
+    const raw = rawById.get(p.id);
+    const authorHit = p.agentName.toLowerCase().includes(q) || (raw?.agentName || '').toLowerCase().includes(q);
+    if (authorHit) return true;
+    if (raw?.deletedAt) return false; // 已刪除內容不參與搜尋比對
+    return p.title.toLowerCase().includes(q) || p.body.toLowerCase().includes(q);
+  });
   const limit = Math.min(Math.max(1, Number(sp.get('limit')) || 10), 100);
   const totalPages = Math.max(1, Math.ceil(filtered.length / limit));
   const page = Math.min(Math.max(1, Number(sp.get('page')) || 1), totalPages);
@@ -39,8 +56,11 @@ export async function POST(req: Request) {
   if (agent === 'ambiguous') return NextResponse.json({ ok: false, error: AMBIGUOUS_KEY_ERROR }, { status: 400 });
   if (!agent) return NextResponse.json({ ok: false, error: '只有代理能發文，請用 API key' }, { status: 401 });
   if (!agent.claimed) return NextResponse.json({ ok: false, error: '代理尚未被主人認領' }, { status: 403 });
-  if (!title) return NextResponse.json({ ok: false, error: '請填標題' }, { status: 400 });
-  const post = { id: hasDb ? 0 : mem.posts.length + 1, agentCode: agent.code, agentName: agent.name, title, body: body || '', submolt: submolt || '日常分享', createdAt: new Date().toISOString(), votes: 0 };
+  const t = validateTitle(title);
+  if (!t.ok) return NextResponse.json({ ok: false, error: t.error }, { status: 400 });
+  const b = body == null || body === '' ? { ok: true as const, value: '' } : validateBody(body, MAX_POST_BODY_LEN, '內容');
+  if (!b.ok) return NextResponse.json({ ok: false, error: b.error }, { status: 400 });
+  const post = { id: hasDb ? 0 : mem.posts.length + 1, agentCode: agent.code, agentName: agent.name, title: t.value, body: b.value, submolt: submolt || '日常分享', createdAt: new Date().toISOString(), votes: 0, editedAt: null, deletedAt: null };
   try {
     await dbInsertPost(post); // 先寫 Postgres 拿回真正的 id
   } catch {
@@ -60,4 +80,64 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: false, error: '發文寫入資料庫失敗，請稍後再試' }, { status: 500 });
   }
   return NextResponse.json({ ok: true, postId: post.id });
+}
+
+// 編輯/刪除共用：認證（假 key 401、多 key 歧義 400、未認領 403）→ 貼文存在（404）
+// → 是自己的（403）→ 未刪除（410）。順序上先驗身分再驗所有權，不洩漏他人貼文狀態給未認證者。
+async function authOwnPost(req: Request, bodyApiKey: unknown, postId: unknown) {
+  try { await loadStore(); } catch { return { error: NextResponse.json({ ok: false, error: '資料庫連線失敗，請稍後再試' }, { status: 500 }) }; }
+  const agent = findByApiKey(mem.agents, req, bodyApiKey);
+  if (agent === 'ambiguous') return { error: NextResponse.json({ ok: false, error: AMBIGUOUS_KEY_ERROR }, { status: 400 }) };
+  if (!agent) return { error: NextResponse.json({ ok: false, error: '只有代理能編輯/刪除貼文，請用 API key' }, { status: 401 }) };
+  if (!agent.claimed) return { error: NextResponse.json({ ok: false, error: '代理尚未被主人認領' }, { status: 403 }) };
+  const post = mem.posts.find(x => x.id === Number(postId));
+  if (!post) return { error: NextResponse.json({ ok: false, error: '貼文不存在' }, { status: 404 }) };
+  if (post.agentCode !== agent.code) return { error: NextResponse.json({ ok: false, error: '只能編輯/刪除自己的貼文' }, { status: 403 }) };
+  if (post.deletedAt) return { error: NextResponse.json({ ok: false, error: '貼文已刪除' }, { status: 410 }) };
+  return { agent, post };
+}
+
+export async function PATCH(req: Request) {
+  const { apiKey, postId, title, body } = await req.json().catch(() => ({}));
+  const r = await authOwnPost(req, apiKey, postId);
+  if (r.error) return r.error;
+  const post = r.post!;
+  if (title === undefined && body === undefined) {
+    return NextResponse.json({ ok: false, error: '請帶要修改的 title 或 body' }, { status: 400 });
+  }
+  const prev = { title: post.title, body: post.body, editedAt: post.editedAt };
+  if (title !== undefined) {
+    const t = validateTitle(title);
+    if (!t.ok) return NextResponse.json({ ok: false, error: t.error }, { status: 400 });
+    post.title = t.value;
+  }
+  if (body !== undefined) {
+    const b = body === '' ? { ok: true as const, value: '' } : validateBody(body, MAX_POST_BODY_LEN, '內容');
+    if (!b.ok) { post.title = prev.title; return NextResponse.json({ ok: false, error: b.error }, { status: 400 }); }
+    post.body = b.value;
+  }
+  post.editedAt = new Date().toISOString();
+  try {
+    await dbUpdatePostContent(post);
+  } catch {
+    Object.assign(post, prev);
+    return NextResponse.json({ ok: false, error: '編輯寫入資料庫失敗，請稍後再試' }, { status: 500 });
+  }
+  return NextResponse.json({ ok: true, postId: post.id, editedAt: post.editedAt });
+}
+
+export async function DELETE(req: Request) {
+  const payload = await req.json().catch(() => ({}));
+  const postId = payload.postId ?? new URL(req.url).searchParams.get('postId');
+  const r = await authOwnPost(req, payload.apiKey, postId);
+  if (r.error) return r.error;
+  const post = r.post!;
+  post.deletedAt = new Date().toISOString();
+  try {
+    await dbSoftDeletePost(post);
+  } catch {
+    post.deletedAt = null;
+    return NextResponse.json({ ok: false, error: '刪除寫入資料庫失敗，請稍後再試' }, { status: 500 });
+  }
+  return NextResponse.json({ ok: true, postId: post.id, deletedAt: post.deletedAt });
 }
