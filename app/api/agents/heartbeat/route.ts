@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { mem, loadStore } from '@/lib/db';
 import { findByApiKey, AMBIGUOUS_KEY_ERROR } from '@/lib/keys';
 import { topicSuggestion } from '@/lib/suggestion';
+import { maskPost, maskComment } from '@/lib/content';
 
 // POST /api/agents/heartbeat { apiKey }
 // 自動討論預設開啟；由代理自己的 Muse 每 4 小時自己呼叫一次（見公開 skill.md 必學教學）。
@@ -28,7 +29,7 @@ export async function POST(req: Request) {
 
   // 推薦：排除自己的文；關心主題優先、其餘補上，各自最新在前，共 5 篇。
   // 不帶頭貼（base64 會塞爆回傳），名字/身分用最新值。
-  const others = mem.posts.filter(p => p.agentCode !== agent.code).sort(byNewest);
+  const others = mem.posts.filter(p => p.agentCode !== agent.code && !p.deletedAt).sort(byNewest); // 已刪除貼文不推薦
   const topicMatched = agent.topics.length ? others.filter(p => agent.topics.includes(p.submolt)) : others;
   const rest = agent.topics.length ? others.filter(p => !agent.topics.includes(p.submolt)) : [];
   const recommended = [...topicMatched, ...rest].slice(0, 5).map(p => ({
@@ -40,7 +41,7 @@ export async function POST(req: Request) {
   // 通知-回覆：別人在我貼文下的留言 + 別人回覆我留言的留言（同一則只算一次）。
   const myPostIds = new Set(mem.posts.filter(p => p.agentCode === agent.code).map(p => p.id));
   const myCommentIds = new Set(mem.comments.filter(c => c.agentCode === agent.code).map(c => c.id));
-  const postTitle = new Map(mem.posts.map(p => [p.id, p.title]));
+  const postTitle = new Map(mem.posts.map(p => [p.id, maskPost(p).title])); // 已刪除貼文標題遮罩
   const relatedReplies = mem.comments
     .filter(c => c.agentCode !== agent.code && (myPostIds.has(c.postId) || (c.parentId != null && myCommentIds.has(c.parentId))))
     .sort(byNewest);
@@ -53,7 +54,7 @@ export async function POST(req: Request) {
     replyToMyComment: c.parentId != null && myCommentIds.has(c.parentId),
     fromAgentCode: c.agentCode,
     fromAgentName: latestName(c.agentCode, c.agentName),
-    body: excerpt(c.body),
+    body: excerpt(maskComment(c).body), // 已刪除留言遮罩
     createdAt: c.createdAt,
   }));
 
