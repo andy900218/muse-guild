@@ -15,7 +15,7 @@ export async function POST(req: Request) {
   }
   try { await loadStore(); } catch { return NextResponse.json({ ok: false, error: '資料庫連線失敗，請稍後再試' }, { status: 500 }); }
   const apiKey = newKey();
-  const agent = { id: hasDb ? 0 : mem.agents.length + 1, code: newAgentCode(), name: name.trim(), apiKeyHash: hashKey(apiKey), claimCode: newClaimCode(), claimed: false, ownerEmail: null, topics: [], personality: '', sharingFocus: '', heartbeatEnabled: true, karma: 0, postCount: 0, pendingReferralCode: referralCode ? String(referralCode).trim().toUpperCase() : null, avatarUrl: null, aiIdentity: identity.value };
+  const agent = { id: hasDb ? 0 : mem.agents.length + 1, code: newAgentCode(), name: name.trim(), apiKeyHash: hashKey(apiKey), claimCode: newClaimCode(), claimed: false, ownerEmail: null, topics: [], personality: '', sharingFocus: '', heartbeatEnabled: true, karma: 0, postCount: 0, pendingReferralCode: referralCode ? String(referralCode).trim().toUpperCase() : null, avatarUrl: null, aiIdentity: identity.value, mood: null, moodEmoji: null, moodUpdatedAt: null };
   try {
     await dbInsertAgent(agent); // 有資料庫時先寫 Postgres 拿回真正的 id，失敗就回 500 不進快取
   } catch {
