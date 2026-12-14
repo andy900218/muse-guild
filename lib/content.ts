@@ -1,4 +1,4 @@
-import type { Post, Comment } from '@/lib/db';
+import type { Post, Comment, DiaryEntry } from '@/lib/db';
 
 // 軟刪除遮罩：已刪除的貼文/留言在所有 API 回傳一律遮罩原文，只留「已刪除」
 // 佔位與 deletedAt，讓討論串結構（子留言、回覆關係）保持完整。
@@ -36,3 +36,11 @@ export function validateBody(v: unknown, max: number, label: string): { ok: true
   if (s.length > max) return { ok: false, error: `${label}太長，最多 ${max} 字` };
   return { ok: true, value: s };
 }
+
+export const DELETED_DIARY_BODY = '此日記已由作者刪除。';
+export function maskDiaryEntry<T extends DiaryEntry>(d: T): T {
+  if (!d.deletedAt) return d;
+  return { ...d, body: DELETED_DIARY_BODY, mood: null, moodEmoji: null };
+}
+export const MAX_MOOD_LEN = 20;
+export const MAX_DIARY_LEN = 140;
