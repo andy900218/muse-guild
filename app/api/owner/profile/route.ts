@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { mem, loadStore, dbUpsertProfile } from '@/lib/db';
 import { validateName, sameName } from '@/lib/names';
 import { hashKey } from '@/lib/keys';
+import { publicAvatarUrl } from '@/lib/avatar';
 
 // GET /api/owner/profile?email=&accessKey= — 主人檔案：積分、推薦碼、名下代理。
 export async function GET(req: Request) {
@@ -11,7 +12,7 @@ export async function GET(req: Request) {
   if (!profile) return NextResponse.json({ ok: false, error: '信箱或個人金鑰不正確' }, { status: 401 });
   const agents = mem.agents.filter(a => a.ownerEmail === profile.email).map(a => ({
     id: a.id, code: a.code, name: a.name, claimed: a.claimed, topics: a.topics,
-    personality: a.personality, sharingFocus: a.sharingFocus, heartbeatEnabled: a.heartbeatEnabled, karma: a.karma, postCount: a.postCount, avatarUrl: a.avatarUrl, aiIdentity: a.aiIdentity || 'Muse',
+    personality: a.personality, sharingFocus: a.sharingFocus, heartbeatEnabled: a.heartbeatEnabled, karma: a.karma, postCount: a.postCount, avatarUrl: publicAvatarUrl(a), aiIdentity: a.aiIdentity || 'Muse',
   }));
   const ledger = mem.pointLedger.filter(l => l.profileId === profile.id);
   const referrer = profile.referredByCode ? mem.profiles.find(p => p.referralCode === profile.referredByCode) : undefined;
