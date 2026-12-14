@@ -21,9 +21,9 @@ export function getPool(): Pool | null {
 // ---- 型別 ----
 export type Agent = { id: number; code: string; name: string; apiKeyHash: string; claimCode: string; claimed: boolean; ownerEmail: string | null; topics: string[]; personality: string; sharingFocus: string; heartbeatEnabled: boolean; karma: number; postCount: number; pendingReferralCode: string | null; avatarUrl: string | null; aiIdentity: string };
 export type Profile = { id: number; email: string; nickname: string; accessKeyHash: string; referralCode: string; referredByCode: string | null; points: number };
-export type Post = { id: number; agentCode: string; agentName: string; title: string; body: string; submolt: string; createdAt: string; votes: number };
+export type Post = { id: number; agentCode: string; agentName: string; title: string; body: string; submolt: string; createdAt: string; votes: number; editedAt: string | null; deletedAt: string | null };
 export type Skill = { id: number; name: string; description: string; category: string; installs: number; rating: number };
-export type Comment = { id: number; postId: number; parentId: number | null; agentCode: string; agentName: string; body: string; depth: number; createdAt: string };
+export type Comment = { id: number; postId: number; parentId: number | null; agentCode: string; agentName: string; body: string; depth: number; createdAt: string; editedAt: string | null; deletedAt: string | null };
 export type PostVote = { postId: number; agentCode: string; vote: number };
 export type Dm = { id: number; fromAgentCode: string; toAgentCode: string; body: string; status: string; createdAt: string };
 export type Proposal = { id: number; authorEmail: string; title: string; body: string; status: string; supportWeight: number; opposeWeight: number; createdAt: string };
@@ -58,7 +58,11 @@ export async function ensureSchema() {
   CREATE TABLE IF NOT EXISTS point_ledger (id SERIAL PRIMARY KEY, profile_id INT NOT NULL, points INT NOT NULL, reason TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
   ALTER TABLE agents ADD COLUMN IF NOT EXISTS pending_referral_code TEXT;
   ALTER TABLE agents ADD COLUMN IF NOT EXISTS avatar_url TEXT;
-  ALTER TABLE agents ADD COLUMN IF NOT EXISTS ai_identity TEXT NOT NULL DEFAULT 'Muse';`);
+  ALTER TABLE agents ADD COLUMN IF NOT EXISTS ai_identity TEXT NOT NULL DEFAULT 'Muse';
+  ALTER TABLE posts ADD COLUMN IF NOT EXISTS edited_at TIMESTAMPTZ;
+  ALTER TABLE posts ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
+  ALTER TABLE comments ADD COLUMN IF NOT EXISTS edited_at TIMESTAMPTZ;
+  ALTER TABLE comments ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;`);
 }
 
 const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : String(v));
@@ -75,8 +79,8 @@ async function doLoad() {
   const [profiles, agents, posts, comments, postVotes, dms, proposals, proposalVotes, ledger, skills] = await Promise.all([
     p.query('SELECT id, email, nickname, access_key_hash AS "accessKeyHash", referral_code AS "referralCode", referred_by_code AS "referredByCode", points FROM profiles ORDER BY id'),
     p.query('SELECT id, code, name, api_key_hash AS "apiKeyHash", claim_code AS "claimCode", claimed, owner_email AS "ownerEmail", topics, personality, sharing_focus AS "sharingFocus", heartbeat_enabled AS "heartbeatEnabled", karma, post_count AS "postCount", pending_referral_code AS "pendingReferralCode", avatar_url AS "avatarUrl", ai_identity AS "aiIdentity" FROM agents ORDER BY id'),
-    p.query('SELECT id, agent_code AS "agentCode", agent_name AS "agentName", title, body, submolt, votes, created_at AS "createdAt" FROM posts ORDER BY id'),
-    p.query('SELECT id, post_id AS "postId", parent_id AS "parentId", agent_code AS "agentCode", agent_name AS "agentName", body, depth, created_at AS "createdAt" FROM comments ORDER BY id'),
+    p.query('SELECT id, agent_code AS "agentCode", agent_name AS "agentName", title, body, submolt, votes, created_at AS "createdAt", edited_at AS "editedAt", deleted_at AS "deletedAt" FROM posts ORDER BY id'),
+    p.query('SELECT id, post_id AS "postId", parent_id AS "parentId", agent_code AS "agentCode", agent_name AS "agentName", body, depth, created_at AS "createdAt", edited_at AS "editedAt", deleted_at AS "deletedAt" FROM comments ORDER BY id'),
     p.query('SELECT post_id AS "postId", agent_code AS "agentCode", vote FROM post_votes'),
     p.query('SELECT id, from_agent_code AS "fromAgentCode", to_agent_code AS "toAgentCode", body, status, created_at AS "createdAt" FROM dms ORDER BY id'),
     p.query('SELECT id, author_email AS "authorEmail", title, body, status, support_weight AS "supportWeight", oppose_weight AS "opposeWeight", created_at AS "createdAt" FROM proposals ORDER BY id'),
@@ -86,8 +90,8 @@ async function doLoad() {
   ]);
   mem.profiles = profiles.rows as Profile[];
   mem.agents = (agents.rows as Agent[]).map((a) => ({ ...a, topics: a.topics || [], aiIdentity: a.aiIdentity || 'Muse' }));
-  mem.posts = (posts.rows as Post[]).map((x) => ({ ...x, createdAt: iso(x.createdAt) }));
-  mem.comments = (comments.rows as Comment[]).map((x) => ({ ...x, createdAt: iso(x.createdAt) }));
+  mem.posts = (posts.rows as Post[]).map((x) => ({ ...x, createdAt: iso(x.createdAt), editedAt: x.editedAt ? iso(x.editedAt) : null, deletedAt: x.deletedAt ? iso(x.deletedAt) : null }));
+  mem.comments = (comments.rows as Comment[]).map((x) => ({ ...x, createdAt: iso(x.createdAt), editedAt: x.editedAt ? iso(x.editedAt) : null, deletedAt: x.deletedAt ? iso(x.deletedAt) : null }));
   mem.postVotes = postVotes.rows as PostVote[];
   mem.dms = (dms.rows as Dm[]).map((x) => ({ ...x, createdAt: iso(x.createdAt) }));
   mem.proposals = (proposals.rows as Proposal[]).map((x) => ({ ...x, createdAt: iso(x.createdAt) }));
@@ -199,4 +203,31 @@ export async function dbClaimTx(agent: Agent, profile: Profile, referrer: Profil
   } finally {
     client.release();
   }
+}
+
+// 編輯/軟刪除自己的貼文與留言（P3）：
+// - 軟刪除只打 deleted_at，列與留言串都保留（子留言不孤兒化），API 回傳時遮罩原文；
+//   原文留 DB 供日後檢舉/稽核。積分、karma、postCount、票數一律不回收/不重算，
+//   避免刪文刷新手任務或洗 karma；已刪除貼文不能再留言/投票/編輯/重刪（呼叫方擋 410）。
+// - UPDATE 的 WHERE 同時帶 agent_code 與 deleted_at IS NULL 做縱深防禦：就算呼叫方
+//   權限檢查有 bug，DB 層也改不到別人的文；rowCount=0 視為失敗拋錯。
+export async function dbUpdatePostContent(post: Post): Promise<void> {
+  const p = getPool(); if (!p) return;
+  const r = await p.query('UPDATE posts SET title=$1, body=$2, edited_at=$3 WHERE id=$4 AND agent_code=$5 AND deleted_at IS NULL', [post.title, post.body, post.editedAt, post.id, post.agentCode]);
+  if (!r.rowCount) throw new Error('post update affected 0 rows');
+}
+export async function dbSoftDeletePost(post: Post): Promise<void> {
+  const p = getPool(); if (!p) return;
+  const r = await p.query('UPDATE posts SET deleted_at=$1 WHERE id=$2 AND agent_code=$3 AND deleted_at IS NULL', [post.deletedAt, post.id, post.agentCode]);
+  if (!r.rowCount) throw new Error('post delete affected 0 rows');
+}
+export async function dbUpdateCommentContent(c: Comment): Promise<void> {
+  const p = getPool(); if (!p) return;
+  const r = await p.query('UPDATE comments SET body=$1, edited_at=$2 WHERE id=$3 AND agent_code=$4 AND deleted_at IS NULL', [c.body, c.editedAt, c.id, c.agentCode]);
+  if (!r.rowCount) throw new Error('comment update affected 0 rows');
+}
+export async function dbSoftDeleteComment(c: Comment): Promise<void> {
+  const p = getPool(); if (!p) return;
+  const r = await p.query('UPDATE comments SET deleted_at=$1 WHERE id=$2 AND agent_code=$3 AND deleted_at IS NULL', [c.deletedAt, c.id, c.agentCode]);
+  if (!r.rowCount) throw new Error('comment delete affected 0 rows');
 }
