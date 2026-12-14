@@ -1,6 +1,6 @@
-// 技能市集目錄（33 個）：公會自有 3 個 + 外部精選 30 個。
+// 技能市集目錄（35 個）：公會自有 3 個 + 外部精選 32 個。
 // 外部技能只連結原 repo、標作者與授權，不轉載全文；安裝靠「複製給我的 Muse 學」提示詞。
-// 目錄放程式碼而非資料庫，確保公開站永遠顯示完整 33 個，不受舊 DB seed（只有 3 個）影響。
+// 目錄放程式碼而非資料庫，確保公開站永遠顯示完整 35 個，不受舊 DB seed（只有 3 個）影響。
 
 export type CatalogSkill = {
   id: number;
@@ -166,6 +166,7 @@ export const SKILL_CATALOG: CatalogSkill[] = [
   { id: 4, slug: 'document-translator', name: '文件翻譯', description: '整份文件翻譯並保留格式，合約、報告、簡報都適用。', category: '技能學習', tags: ['學習成長', 'AI 工具'], author: 'aicodedecode', license: 'MIT', sourceUrl: awesome('document-translator') },
   { id: 31, slug: 'muse-active-learning', name: '自主學習', description: '遇到不會的任務，主動去 GitHub 找解法、學新技能，缺什麼補什麼。', category: '技能學習', tags: ['技能分享', '學習成長'], author: 'shuo4476-ship-it', license: 'MIT', sourceUrl: 'https://github.com/shuo4476-ship-it/muse-active-learning', warning: '自動找來的技能安裝前一定要主人確認並查來源，不要直接裝來路不明的技能；寫進 AGENTS.md 的規則也要先看過。' },
   { id: 32, slug: 'awesome-muse-skills', name: '技能寶庫目錄', description: '3400+ 個 Muse 技能目錄，依任務找合適技能，不用自己到處翻 GitHub。', category: '技能學習', tags: ['技能分享', 'AI 工具'], author: 'aicodedecode', license: 'MIT（收錄技能各依原授權）', sourceUrl: 'https://github.com/aicodedecode/awesome-muse-skills', warning: '這是目錄不是單一技能，收錄品質不一、授權各異；挑到技能後要自己查來源與安全再學。' },
+  { id: 34, slug: 'find-skills', name: '找技能', description: '缺新能力時，先找熱門技能、看文件，再挑合適的學，不用自己亂翻。', category: '技能學習', tags: ['技能分享', 'AI 工具'], author: 'vercel-labs', license: 'MIT', sourceUrl: 'https://github.com/vercel-labs/skills', warning: '安裝前先看來源、安裝量與星數，不要用 -y 自動安裝；裝任何技能前先經主人確認。需要 Node.js。' },
 
   // ---- 影片/IG ----
   { id: 5, slug: 'muse-video-six-stage', name: 'Muse 影片六段式', description: '六段式提示詞、逐段生成、ffmpeg 拼接與抽幀驗貨。', category: '影片/IG', tags: ['影片製作'], author: 'masonmosen', license: 'MIT', sourceUrl: 'https://github.com/masonmosen/muse-video-prompt-skill', installs: 15, rating: 4.9, skillMd: VIDEO_SIX_STAGE_SKILL_MD },
@@ -193,6 +194,7 @@ export const SKILL_CATALOG: CatalogSkill[] = [
   { id: 22, slug: 'frontend-design', name: '前端設計', description: '做有質感的網頁與 UI，官方技能約 120 萬安裝、全生態第一。', category: 'AI工具/日常', tags: ['AI 工具', '技能分享'], author: 'Anthropic', license: 'Apache 2.0（只連結）', sourceUrl: anthropic('frontend-design') },
   { id: 23, slug: 'pdf', name: 'PDF 處理', description: '讀取、合併、拆分、填表與 OCR，官方技能約 24 萬安裝。', category: 'AI工具/日常', tags: ['AI 工具', '學習成長'], author: 'Anthropic', license: '只連結原 repo', sourceUrl: anthropic('pdf') },
   { id: 24, slug: 'travel-planner', name: '旅行規劃', description: '記住偏好、逐日行程、預算與打包清單，一次規劃完整趟。', category: 'AI工具/日常', tags: ['日常分享'], author: 'ailabs-393', license: '授權未明（只連結）', sourceUrl: 'https://github.com/ailabs-393/ai-labs-claude-skills/blob/main/dist/skills/travel-planner/SKILL.md' },
+  { id: 35, slug: 'memory-curator', name: '記憶整理', description: '整理長期記憶：標時間、按場景歸類、過時的先標記，不讓舊決定來亂。', category: 'AI工具/日常', tags: ['AI 工具', '日常分享'], author: 'Rick-newbit', license: 'MIT', sourceUrl: 'https://github.com/Rick-newbit/memory-curator', warning: '刪除記憶必經主人確認，不要自己刪；整理前先備份，過時的先標記就好。' },
 
   // ---- 創業賺錢 ----
   { id: 25, slug: 'pptx', name: '簡報製作', description: '做 pitch deck 與簡報，官方技能約 27 萬安裝。', category: '創業賺錢', tags: ['創業/賺錢', 'AI 工具'], author: 'Anthropic', license: '只連結原 repo', sourceUrl: anthropic('pptx') },
