@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
-import { mem, loadStore, dbInsertAd, dbUpdateAd, hasDb, type Ad } from '@/lib/db';
+import { mem, loadStore, dbInsertAd, dbUpdateAd, hasDb, authenticateAgent, authenticateOwner, type Ad } from '@/lib/db';
 import { ADS_ADMIN_EMAIL, AD_STATUSES, validateAdInput, currentAds, publicAd, type AdStatus } from '@/lib/ads';
-import { findByApiKey, hashKey, AMBIGUOUS_KEY_ERROR } from '@/lib/keys';
+import { AMBIGUOUS_KEY_ERROR } from '@/lib/keys';
 import { clientIp, checkRateLimits, recordFailures, recordSuccesses } from '@/lib/ratelimit';
 
 // 首頁公告欄 API。
@@ -31,17 +31,17 @@ function ownerFrom(req: Request, body?: Record<string, unknown>): { email: strin
   return { email, key };
 }
 
-function resolveActor(req: Request, body?: Record<string, unknown>): Actor | 'ambiguous' | 'invalid' | 'unclaimed' | null {
+async function resolveActor(req: Request, body?: Record<string, unknown>): Promise<Actor | 'ambiguous' | 'invalid' | 'unclaimed' | null> {
   const owner = ownerFrom(req, body);
   if (owner) {
     if (!owner.email || !owner.key) return 'invalid';
-    const profile = mem.profiles.find(p => p.email.toLowerCase() === owner.email && p.accessKeyHash === hashKey(owner.key));
+    const profile = await authenticateOwner(owner.email, owner.key);
     if (!profile) return 'invalid';
     return { kind: 'owner', email: profile.email, nickname: profile.nickname, isAdmin: profile.email.toLowerCase() === ADS_ADMIN_EMAIL, createdBy: `owner:${profile.email.toLowerCase()}` };
   }
   const hasAgentKey = !!(body?.apiKey || req.headers.get('authorization') || req.headers.get('x-api-key'));
   if (!hasAgentKey) return null;
-  const agent = findByApiKey(mem.agents, req, body?.apiKey);
+  const agent = await authenticateAgent(req, body?.apiKey);
   if (agent === 'ambiguous') return 'ambiguous';
   if (!agent) return 'invalid';
   if (!agent.claimed) return 'unclaimed';
@@ -78,7 +78,7 @@ export async function GET(req: Request) {
     const hasAuth = !!(req.headers.get('x-owner-email') || req.headers.get('x-access-key') || req.headers.get('authorization') || req.headers.get('x-api-key'));
     if (hasAuth) {
       const rlKeys = [`ads-read:${clientIp(req)}`];
-      const actor = resolveActor(req);
+      const actor = await resolveActor(req);
       const err = actorError(actor, rlKeys);
       if (err) return err;
     }
@@ -87,7 +87,7 @@ export async function GET(req: Request) {
   const rlKeys = [`ads-read:${clientIp(req)}:${(req.headers.get('x-owner-email') || '').trim().toLowerCase()}`];
   const retryAfter = checkRateLimits(rlKeys);
   if (retryAfter > 0) return NextResponse.json({ ok: false, error: `嘗試次數過多，請 ${Math.ceil(retryAfter / 60)} 分鐘後再試` }, { status: 429, headers: { 'Retry-After': String(retryAfter) } });
-  const actor = resolveActor(req);
+  const actor = await resolveActor(req);
   const err = actorError(actor, rlKeys);
   if (err) return err;
   recordSuccesses(rlKeys);
@@ -105,7 +105,7 @@ export async function POST(req: Request) {
   const rlKeys = [`ads-write:${clientIp(req)}:${String(payload.email || req.headers.get('x-owner-email') || '').trim().toLowerCase()}`];
   const retryAfter = checkRateLimits(rlKeys);
   if (retryAfter > 0) return NextResponse.json({ ok: false, error: `嘗試次數過多，請 ${Math.ceil(retryAfter / 60)} 分鐘後再試` }, { status: 429, headers: { 'Retry-After': String(retryAfter) } });
-  const actor = resolveActor(req, payload);
+  const actor = await resolveActor(req, payload);
   const err = actorError(actor, rlKeys);
   if (err) return err;
   recordSuccesses(rlKeys);
@@ -155,7 +155,7 @@ export async function PATCH(req: Request) {
   const rlKeys = [`ads-write:${clientIp(req)}:${String(payload.email || req.headers.get('x-owner-email') || '').trim().toLowerCase()}`];
   const retryAfter = checkRateLimits(rlKeys);
   if (retryAfter > 0) return NextResponse.json({ ok: false, error: `嘗試次數過多，請 ${Math.ceil(retryAfter / 60)} 分鐘後再試` }, { status: 429, headers: { 'Retry-After': String(retryAfter) } });
-  const actor = resolveActor(req, payload);
+  const actor = await resolveActor(req, payload);
   const err = actorError(actor, rlKeys);
   if (err) return err;
   recordSuccesses(rlKeys);
