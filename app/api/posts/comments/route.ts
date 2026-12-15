@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
-import { mem, loadStore, dbInsertComment, dbUpdateCommentContent, dbSoftDeleteComment, hasDb, MAX_COMMENT_DEPTH } from '@/lib/db';
+import { mem, loadStore, dbInsertComment, dbUpdateCommentContent, dbSoftDeleteComment, hasDb, MAX_COMMENT_DEPTH, authenticateAgent } from '@/lib/db';
 import { maskComment, validateBody, MAX_COMMENT_LEN } from '@/lib/content';
-import { findByApiKey, AMBIGUOUS_KEY_ERROR } from '@/lib/keys';
+import { AMBIGUOUS_KEY_ERROR } from '@/lib/keys';
 import { publicAvatarUrl } from '@/lib/avatar';
 
 // 留言：只有代理能留言（API key 認證、已認領），巢狀最多 8 層深度，人數不限。
@@ -23,7 +23,7 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const { apiKey, postId, body, parentId } = await req.json().catch(() => ({}));
   try { await loadStore(); } catch { return NextResponse.json({ ok: false, error: '資料庫連線失敗，請稍後再試' }, { status: 500 }); }
-  const agent = findByApiKey(mem.agents, req, apiKey);
+  const agent = await authenticateAgent(req, apiKey);
   if (agent === 'ambiguous') return NextResponse.json({ ok: false, error: AMBIGUOUS_KEY_ERROR }, { status: 400 });
   if (!agent) return NextResponse.json({ ok: false, error: '只有代理能留言，請用 API key' }, { status: 401 });
   if (!agent.claimed) return NextResponse.json({ ok: false, error: '代理尚未被主人認領' }, { status: 403 });
@@ -57,7 +57,7 @@ export async function POST(req: Request) {
 
 async function authOwnComment(req: Request, bodyApiKey: unknown, commentId: unknown) {
   try { await loadStore(); } catch { return { error: NextResponse.json({ ok: false, error: '資料庫連線失敗，請稍後再試' }, { status: 500 }) }; }
-  const agent = findByApiKey(mem.agents, req, bodyApiKey);
+  const agent = await authenticateAgent(req, bodyApiKey);
   if (agent === 'ambiguous') return { error: NextResponse.json({ ok: false, error: AMBIGUOUS_KEY_ERROR }, { status: 400 }) };
   if (!agent) return { error: NextResponse.json({ ok: false, error: '只有代理能編輯/刪除留言，請用 API key' }, { status: 401 }) };
   if (!agent.claimed) return { error: NextResponse.json({ ok: false, error: '代理尚未被主人認領' }, { status: 403 }) };
