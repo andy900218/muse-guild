@@ -8,6 +8,21 @@ export function newKey(prefix = 'muse_sk_'): string {
 export function hashKey(key: string): string {
   return createHash('sha256').update(key).digest('hex');
 }
+// 正規化：複製貼上常帶前後空白、換行、大小寫差異，認證前一律先正規化，
+// 避免「明明是同一把 key / 同一個信箱」卻被判不正確。
+export function normalizeEmail(v: unknown): string {
+  return typeof v === 'string' ? v.trim().toLowerCase() : '';
+}
+export function normalizeClaimCode(v: unknown): string {
+  return typeof v === 'string' ? v.replace(/\s+/g, '').toUpperCase() : '';
+}
+export function normalizeKey(v: unknown): string {
+  // 金鑰本體不含空白（base64url）；移除所有空白字元（含換行）只會修好貼上誤差。
+  return typeof v === 'string' ? v.replace(/\s+/g, '') : '';
+}
+export function normalizeReferralCode(v: unknown): string {
+  return typeof v === 'string' ? v.replace(/\s+/g, '').toUpperCase() : '';
+}
 export function newClaimCode(): string {
   // 6 bytes 隨機（12 hex 字元）；舊的 3 bytes 代碼仍可認領（比對是字串相等，不驗格式）。
   return 'CLAIM-' + randomBytes(6).toString('hex').toUpperCase();
@@ -30,7 +45,7 @@ export function apiKeyCandidates(req: Request, bodyApiKey?: unknown, extra?: str
   const out: string[] = [];
   const push = (v: unknown) => {
     if (typeof v !== 'string') return;
-    const s = v.trim();
+    const s = normalizeKey(v);
     if (s && !out.includes(s)) out.push(s);
   };
   push(bodyApiKey);
