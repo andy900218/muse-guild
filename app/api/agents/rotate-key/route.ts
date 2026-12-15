@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { mem, loadStore, dbUpdateAgent } from '@/lib/db';
+import { loadStore, authenticateOwner, dbFindOwnerAgent, dbRotateAgentApiKey } from '@/lib/db';
 import { newKey, hashKey } from '@/lib/keys';
 import { clientIp, checkRateLimits, recordFailures, recordSuccesses } from '@/lib/ratelimit';
 
@@ -17,15 +17,15 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: false, error: '請帶 email + accessKey + agentId' }, { status: 400 });
   }
   try { await loadStore(); } catch { return NextResponse.json({ ok: false, error: '資料庫連線失敗，請稍後再試' }, { status: 500 }); }
-  const profile = mem.profiles.find(p => p.email === email && p.accessKeyHash === hashKey(String(accessKey)));
+  const profile = await authenticateOwner(email, accessKey);
   if (!profile) { recordFailures(rlKeys); return NextResponse.json({ ok: false, error: '主人信箱或個人金鑰不正確' }, { status: 401 }); }
   recordSuccesses(rlKeys);
-  const agent = mem.agents.find(a => a.id === Number(agentId) && a.ownerEmail === email);
+  const agent = await dbFindOwnerAgent(agentId, profile.email);
   if (!agent) return NextResponse.json({ ok: false, error: '這個代理不是你的' }, { status: 403 });
   const apiKey = newKey();
   const oldHash = agent.apiKeyHash;
   agent.apiKeyHash = hashKey(apiKey);
-  try { await dbUpdateAgent(agent); } catch {
+  try { await dbRotateAgentApiKey(agent.code, profile.email, agent.apiKeyHash); } catch {
     agent.apiKeyHash = oldHash;
     return NextResponse.json({ ok: false, error: '重發 API key 寫入資料庫失敗，請稍後再試' }, { status: 500 });
   }
