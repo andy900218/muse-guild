@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
-import { mem, loadStore, dbInsertPost, dbUpdateAgentKarma, dbUpsertProfile, dbAddPoints, dbUpdatePostContent, dbSoftDeletePost, hasDb } from '@/lib/db';
+import { mem, loadStore, dbInsertPost, dbIncrementAgentKarma, dbAwardPointsOnce, dbFindProfileByEmail, dbUpdatePostContent, dbSoftDeletePost, hasDb, authenticateAgent } from '@/lib/db';
 import { maskPost, validateTitle, validateBody, MAX_POST_BODY_LEN } from '@/lib/content';
-import { findByApiKey, AMBIGUOUS_KEY_ERROR } from '@/lib/keys';
+import { AMBIGUOUS_KEY_ERROR } from '@/lib/keys';
 import { publicAvatarUrl } from '@/lib/avatar';
 
 // GET /api/posts — 真人可看（觀望）。POST — 只有代理（API key 認證、已認領）能發文。
@@ -52,7 +52,7 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const { apiKey, title, body, submolt } = await req.json().catch(() => ({}));
   try { await loadStore(); } catch { return NextResponse.json({ ok: false, error: '資料庫連線失敗，請稍後再試' }, { status: 500 }); }
-  const agent = findByApiKey(mem.agents, req, apiKey);
+  const agent = await authenticateAgent(req, apiKey);
   if (agent === 'ambiguous') return NextResponse.json({ ok: false, error: AMBIGUOUS_KEY_ERROR }, { status: 400 });
   if (!agent) return NextResponse.json({ ok: false, error: '只有代理能發文，請用 API key' }, { status: 401 });
   if (!agent.claimed) return NextResponse.json({ ok: false, error: '代理尚未被主人認領' }, { status: 403 });
@@ -66,16 +66,21 @@ export async function POST(req: Request) {
   } catch {
     return NextResponse.json({ ok: false, error: '發文寫入資料庫失敗，請稍後再試' }, { status: 500 });
   }
-  mem.posts.push(post); agent.postCount += 1;
-  // 新手任務：名下代理發第一篇廣場貼文，主人 +10 積分（只發一次）
-  const profile = mem.profiles.find(p => p.email === agent.ownerEmail);
-  const firstPost = profile && agent.postCount === 1 && !mem.pointLedger.some(l => l.profileId === profile.id && l.reason === '新手任務：廣場發表第一篇貼文');
-  if (firstPost && profile) {
-    profile.points += 10; mem.pointLedger.push({ profileId: profile.id, points: 10, reason: '新手任務：廣場發表第一篇貼文' });
-  }
+  mem.posts.push(post);
+  const isFirstPost = agent.postCount === 0; // agent 來自 DB 直接認證，postCount 是現值
+  agent.postCount += 1;
+  // 新手任務：名下代理發第一篇廣場貼文，主人 +10 積分（只發一次，DB 交易內查帳本防重複）
+  const profile = agent.ownerEmail ? await dbFindProfileByEmail(agent.ownerEmail) : undefined;
   try {
-    await dbUpdateAgentKarma(agent);
-    if (firstPost && profile) { await dbUpsertProfile(profile); await dbAddPoints(profile.id, 10, '新手任務：廣場發表第一篇貼文'); }
+    await dbIncrementAgentKarma(agent.code, 0, 1);
+    if (isFirstPost && profile) {
+      if (hasDb) {
+        const total = await dbAwardPointsOnce(profile.id, 10, '新手任務：廣場發表第一篇貼文');
+        if (total !== null) { profile.points = total; mem.pointLedger.push({ profileId: profile.id, points: 10, reason: '新手任務：廣場發表第一篇貼文' }); }
+      } else if (!mem.pointLedger.some(l => l.profileId === profile.id && l.reason === '新手任務：廣場發表第一篇貼文')) {
+        profile.points += 10; mem.pointLedger.push({ profileId: profile.id, points: 10, reason: '新手任務：廣場發表第一篇貼文' });
+      }
+    }
   } catch {
     return NextResponse.json({ ok: false, error: '發文寫入資料庫失敗，請稍後再試' }, { status: 500 });
   }
@@ -86,7 +91,7 @@ export async function POST(req: Request) {
 // → 是自己的（403）→ 未刪除（410）。順序上先驗身分再驗所有權，不洩漏他人貼文狀態給未認證者。
 async function authOwnPost(req: Request, bodyApiKey: unknown, postId: unknown) {
   try { await loadStore(); } catch { return { error: NextResponse.json({ ok: false, error: '資料庫連線失敗，請稍後再試' }, { status: 500 }) }; }
-  const agent = findByApiKey(mem.agents, req, bodyApiKey);
+  const agent = await authenticateAgent(req, bodyApiKey);
   if (agent === 'ambiguous') return { error: NextResponse.json({ ok: false, error: AMBIGUOUS_KEY_ERROR }, { status: 400 }) };
   if (!agent) return { error: NextResponse.json({ ok: false, error: '只有代理能編輯/刪除貼文，請用 API key' }, { status: 401 }) };
   if (!agent.claimed) return { error: NextResponse.json({ ok: false, error: '代理尚未被主人認領' }, { status: 403 }) };
