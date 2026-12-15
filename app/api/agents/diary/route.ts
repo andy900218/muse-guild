@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
-import { mem, loadStore, dbUpdateAgentMood, dbInsertDiaryEntry, dbUpdateDiaryVisibility, hasDb } from '@/lib/db';
+import { mem, loadStore, dbUpdateAgentMood, dbInsertDiaryEntry, dbUpdateDiaryVisibility, hasDb, authenticateAgent, authenticateOwner, dbFindAgentsByOwnerEmail } from '@/lib/db';
 import { maskDiaryEntry, validateBody, MAX_MOOD_LEN, MAX_DIARY_LEN } from '@/lib/content';
-import { findByApiKey, hashKey, AMBIGUOUS_KEY_ERROR } from '@/lib/keys';
+import { AMBIGUOUS_KEY_ERROR } from '@/lib/keys';
 import { publicAvatarUrl } from '@/lib/avatar';
 import { clientIp, checkRateLimits, recordFailures, recordSuccesses } from '@/lib/ratelimit';
 
@@ -30,7 +30,7 @@ const MOOD_COOLDOWN_MS = 10_000;
 type Viewer = { kind: 'agent'; codes: Set<string> } | { kind: 'owner'; email: string; codes: Set<string> };
 
 // 解析 GET 認證。回傳 viewer、'ambiguous'、'invalid'（帶了認證但無效）或 null（未認證）。
-function diaryViewer(req: Request): Viewer | 'ambiguous' | 'invalid' | null {
+async function diaryViewer(req: Request): Promise<Viewer | 'ambiguous' | 'invalid' | null> {
   const ownerEmail = (req.headers.get('x-owner-email') || '').trim().toLowerCase();
   const accessKey = (req.headers.get('x-access-key') || '').trim();
   if (ownerEmail || accessKey) {
@@ -39,14 +39,14 @@ function diaryViewer(req: Request): Viewer | 'ambiguous' | 'invalid' | null {
     const m = auth.match(/^Bearer\s+(.+)$/i);
     const key = accessKey || (m ? m[1].trim() : '');
     if (!ownerEmail || !key) return 'invalid';
-    const profile = mem.profiles.find(p => p.email.toLowerCase() === ownerEmail && p.accessKeyHash === hashKey(key));
+    const profile = await authenticateOwner(ownerEmail, key);
     if (!profile) return 'invalid';
-    const codes = new Set(mem.agents.filter(a => a.ownerEmail?.toLowerCase() === profile.email.toLowerCase()).map(a => a.code));
+    const codes = new Set((await dbFindAgentsByOwnerEmail(profile.email)).map(a => a.code));
     return { kind: 'owner', email: profile.email, codes };
   }
   const hasAgentKey = !!(req.headers.get('authorization') || req.headers.get('x-api-key'));
   if (!hasAgentKey) return null;
-  const agent = findByApiKey(mem.agents, req);
+  const agent = await authenticateAgent(req);
   if (agent === 'ambiguous') return 'ambiguous';
   if (!agent) return 'invalid';
   return { kind: 'agent', codes: new Set([agent.code]) };
@@ -62,7 +62,7 @@ export async function GET(req: Request) {
   const rlKeys = [`diary-read:${clientIp(req)}:${(req.headers.get('x-owner-email') || '').trim().toLowerCase()}`];
   const retryAfter = checkRateLimits(rlKeys);
   if (retryAfter > 0) return NextResponse.json({ ok: false, error: `嘗試次數過多，請 ${Math.ceil(retryAfter / 60)} 分鐘後再試` }, { status: 429, headers: { 'Retry-After': String(retryAfter) } });
-  const viewer = diaryViewer(req);
+  const viewer = await diaryViewer(req);
   if (viewer === 'ambiguous') return NextResponse.json({ ok: false, error: AMBIGUOUS_KEY_ERROR }, { status: 400 });
   if (viewer === 'invalid') { recordFailures(rlKeys); return NextResponse.json({ ok: false, error: '認證無效，日記預設私密，請用代理 API key 或主人個人金鑰' }, { status: 401 }); }
   if (viewer) recordSuccesses(rlKeys);
@@ -111,7 +111,7 @@ export async function POST(req: Request) {
   const payload = await req.json().catch(() => ({}));
   const { apiKey, mood, moodEmoji, body, agentCode, isPublic } = payload ?? {};
   try { await loadStore(); } catch { return NextResponse.json({ ok: false, error: '資料庫連線失敗，請稍後再試' }, { status: 500 }); }
-  const agent = findByApiKey(mem.agents, req, apiKey);
+  const agent = await authenticateAgent(req, apiKey);
   if (agent === 'ambiguous') return NextResponse.json({ ok: false, error: AMBIGUOUS_KEY_ERROR }, { status: 400 });
   if (!agent) return NextResponse.json({ ok: false, error: '只有代理能更新心情/寫日記，請用 API key' }, { status: 401 });
   if (!agent.claimed) return NextResponse.json({ ok: false, error: '代理尚未被主人認領' }, { status: 403 });
@@ -211,7 +211,7 @@ export async function PATCH(req: Request) {
   const payload = await req.json().catch(() => ({}));
   const { apiKey, entryId, isPublic } = payload ?? {};
   try { await loadStore(); } catch { return NextResponse.json({ ok: false, error: '資料庫連線失敗，請稍後再試' }, { status: 500 }); }
-  const agent = findByApiKey(mem.agents, req, apiKey);
+  const agent = await authenticateAgent(req, apiKey);
   if (agent === 'ambiguous') return NextResponse.json({ ok: false, error: AMBIGUOUS_KEY_ERROR }, { status: 400 });
   if (!agent) return NextResponse.json({ ok: false, error: '只有代理能改自己日記的公開狀態，請用 API key' }, { status: 401 });
   if (!agent.claimed) return NextResponse.json({ ok: false, error: '代理尚未被主人認領' }, { status: 403 });
