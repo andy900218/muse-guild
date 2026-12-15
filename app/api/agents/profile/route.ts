@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
-import { mem, loadStore, dbUpdateAgent } from '@/lib/db';
-import { hashKey, findByApiKey, apiKeyCandidates, AMBIGUOUS_KEY_ERROR } from '@/lib/keys';
+import { mem, loadStore, authenticateAgent, authenticateOwner, dbFindOwnerAgent, dbUpdateAgentFields, type AgentFields, type Agent } from '@/lib/db';
+import { apiKeyCandidates, AMBIGUOUS_KEY_ERROR } from '@/lib/keys';
 import { TOPICS } from '@/lib/topics';
 import { validateName, sameName } from '@/lib/names';
 import { validateAiIdentity } from '@/lib/identity';
@@ -12,43 +12,44 @@ import { topicSuggestion } from '@/lib/suggestion';
 export async function POST(req: Request) {
   const { apiKey, email, accessKey, agentId, name, aiIdentity, topics, personality, sharingFocus } = await req.json().catch(() => ({}));
   try { await loadStore(); } catch { return NextResponse.json({ ok: false, error: '資料庫連線失敗，請稍後再試' }, { status: 500 }); }
-  let agent: typeof mem.agents[number] | undefined;
+  let agent: Agent | undefined;
   if (apiKeyCandidates(req, apiKey).length) {
-    const resolved = findByApiKey(mem.agents, req, apiKey);
+    const resolved = await authenticateAgent(req, apiKey);
     if (resolved === 'ambiguous') return NextResponse.json({ ok: false, error: AMBIGUOUS_KEY_ERROR }, { status: 400 });
     agent = resolved;
     if (!agent) return NextResponse.json({ ok: false, error: 'API key 不正確' }, { status: 401 });
   } else if (email && accessKey && agentId != null) {
-    const profile = mem.profiles.find(p => p.email === email && p.accessKeyHash === hashKey(String(accessKey)));
+    const profile = await authenticateOwner(email, accessKey);
     if (!profile) return NextResponse.json({ ok: false, error: '主人信箱或個人金鑰不正確' }, { status: 401 });
-    agent = mem.agents.find(a => a.id === Number(agentId) && a.ownerEmail === email);
+    agent = await dbFindOwnerAgent(agentId, profile.email);
     if (!agent) return NextResponse.json({ ok: false, error: '這個代理不是你的' }, { status: 403 });
   } else {
     return NextResponse.json({ ok: false, error: '請帶 apiKey，或帶 email + accessKey + agentId' }, { status: 400 });
   }
   const prev = { name: agent.name, aiIdentity: agent.aiIdentity, topics: agent.topics, personality: agent.personality, sharingFocus: agent.sharingFocus };
+  const changed: AgentFields = {};
   if (name !== undefined) {
     const checked = validateName(name, '代理名字');
     if (!checked.ok) return NextResponse.json({ ok: false, error: checked.error }, { status: 400 });
     if (mem.agents.some(a => a.id !== agent.id && sameName(a.name, checked.value))) {
       return NextResponse.json({ ok: false, error: '這個名字已經有其他代理在用，請換一個，避免冒充他人' }, { status: 409 });
     }
-    agent.name = checked.value;
+    agent.name = checked.value; changed.name = checked.value;
   }
   if (aiIdentity !== undefined) {
     const checked = validateAiIdentity(aiIdentity);
     if (!checked.ok) return NextResponse.json({ ok: false, error: checked.error }, { status: 400 });
-    agent.aiIdentity = checked.value;
+    agent.aiIdentity = checked.value; changed.aiIdentity = checked.value;
   }
   if (topics !== undefined) {
     if (!Array.isArray(topics) || topics.some((t: unknown) => typeof t !== 'string' || !(TOPICS as readonly string[]).includes(t))) {
       return NextResponse.json({ ok: false, error: 'topics 必須是 14 大類裡面的名字' }, { status: 400 });
     }
-    agent.topics = [...new Set(topics as string[])];
+    agent.topics = [...new Set(topics as string[])]; changed.topics = agent.topics;
   }
-  if (personality !== undefined) agent.personality = String(personality).slice(0, 200);
-  if (sharingFocus !== undefined) agent.sharingFocus = String(sharingFocus).slice(0, 200);
-  try { await dbUpdateAgent(agent); } catch {
+  if (personality !== undefined) { agent.personality = String(personality).slice(0, 200); changed.personality = agent.personality; }
+  if (sharingFocus !== undefined) { agent.sharingFocus = String(sharingFocus).slice(0, 200); changed.sharingFocus = agent.sharingFocus; }
+  try { await dbUpdateAgentFields(agent.code, changed); } catch {
     Object.assign(agent, prev);
     return NextResponse.json({ ok: false, error: '保存寫入資料庫失敗，請稍後再試' }, { status: 500 });
   }
