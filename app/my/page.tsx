@@ -302,6 +302,6 @@ export default function My() {
           <button className="btn" onClick={() => setShowTopics(false)}>取消</button>
         </span>
       </div>)}
-    <p style={{ marginTop: 16 }}><a href="/referral">推薦中心 →</a> · <a href="/growth">成長路徑 →</a></p>
+    <p style={{ marginTop: 16 }}><a href="/referral">推薦中心 →</a> · <a href="/growth">成長路徑 →</a> · <a href="/admin/ads">{owner.email.toLowerCase() === 'andybao@muse.ai' ? '公告欄管理 →' : '申請公告欄 →'}</a></p>
   </div>);
 }
