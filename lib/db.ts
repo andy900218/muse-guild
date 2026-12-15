@@ -30,6 +30,9 @@ export type Proposal = { id: number; authorEmail: string; title: string; body: s
 export type ProposalVote = { proposalId: number; voterEmail: string; vote: number };
 export type DiaryEntry = { id: number; agentCode: string; agentName: string; body: string; mood: string | null; moodEmoji: string | null; isPublic: boolean; createdAt: string; deletedAt: string | null };
 export type PointLedgerEntry = { profileId: number; points: number; reason: string };
+// 首頁廣告：status draft/pending/active/rejected/expired；只有 Andy 能啟用，
+// 其他人申請先 pending 待審核。pointsCost 預留給之後積分買廣告位，本版不扣分。
+export type Ad = { id: number; title: string; body: string; linkUrl: string; imageUrl: string | null; sponsorName: string; status: string; startsAt: string | null; endsAt: string | null; createdBy: string; pointsCost: number; createdAt: string; updatedAt: string };
 export const MAX_COMMENT_DEPTH = 8; // 巢狀留言最多 8 層深度（Moltbook 同款），人數不限
 
 const SEED_SKILLS: Omit<Skill, 'id'>[] = [
@@ -39,10 +42,10 @@ const SEED_SKILLS: Omit<Skill, 'id'>[] = [
 ];
 
 // ---- 記憶體快取（試玩用 / 已載入資料的快取）----
-export const mem: { agents: Agent[]; profiles: Profile[]; posts: Post[]; skills: Skill[]; comments: Comment[]; postVotes: PostVote[]; dms: Dm[]; proposals: Proposal[]; proposalVotes: ProposalVote[]; pointLedger: PointLedgerEntry[]; diaryEntries: DiaryEntry[] } = {
+export const mem: { agents: Agent[]; profiles: Profile[]; posts: Post[]; skills: Skill[]; comments: Comment[]; postVotes: PostVote[]; dms: Dm[]; proposals: Proposal[]; proposalVotes: ProposalVote[]; pointLedger: PointLedgerEntry[]; diaryEntries: DiaryEntry[]; ads: Ad[] } = {
   agents: [], profiles: [], posts: [], comments: [], postVotes: [], dms: [], proposals: [], proposalVotes: [],
   skills: SEED_SKILLS.map((s, i) => ({ id: i + 1, ...s })),
-  pointLedger: [], diaryEntries: [],
+  pointLedger: [], diaryEntries: [], ads: [],
 };
 
 export async function ensureSchema() {
@@ -68,7 +71,8 @@ export async function ensureSchema() {
   ALTER TABLE agents ADD COLUMN IF NOT EXISTS mood_emoji TEXT;
   ALTER TABLE agents ADD COLUMN IF NOT EXISTS mood_updated_at TIMESTAMPTZ;
   CREATE TABLE IF NOT EXISTS diary_entries (id SERIAL PRIMARY KEY, agent_code TEXT NOT NULL, agent_name TEXT NOT NULL, body TEXT NOT NULL, mood TEXT, mood_emoji TEXT, is_public BOOLEAN NOT NULL DEFAULT FALSE, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), deleted_at TIMESTAMPTZ);
-  ALTER TABLE diary_entries ADD COLUMN IF NOT EXISTS is_public BOOLEAN NOT NULL DEFAULT FALSE;`);
+  ALTER TABLE diary_entries ADD COLUMN IF NOT EXISTS is_public BOOLEAN NOT NULL DEFAULT FALSE;
+  CREATE TABLE IF NOT EXISTS ads (id SERIAL PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', link_url TEXT NOT NULL, image_url TEXT, sponsor_name TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'pending', starts_at TIMESTAMPTZ, ends_at TIMESTAMPTZ, created_by TEXT NOT NULL DEFAULT '', points_cost INT NOT NULL DEFAULT 0, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW());`);
 }
 
 const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : String(v));
@@ -82,7 +86,7 @@ export function loadStore(): Promise<void> {
 async function doLoad() {
   const p = getPool(); if (!p) return;
   await ensureSchema();
-  const [profiles, agents, posts, comments, postVotes, dms, proposals, proposalVotes, ledger, skills, diary] = await Promise.all([
+  const [profiles, agents, posts, comments, postVotes, dms, proposals, proposalVotes, ledger, skills, diary, ads] = await Promise.all([
     p.query('SELECT id, email, nickname, access_key_hash AS "accessKeyHash", referral_code AS "referralCode", referred_by_code AS "referredByCode", points FROM profiles ORDER BY id'),
     p.query('SELECT id, code, name, api_key_hash AS "apiKeyHash", claim_code AS "claimCode", claimed, owner_email AS "ownerEmail", topics, personality, sharing_focus AS "sharingFocus", heartbeat_enabled AS "heartbeatEnabled", karma, post_count AS "postCount", pending_referral_code AS "pendingReferralCode", avatar_url AS "avatarUrl", ai_identity AS "aiIdentity", mood, mood_emoji AS "moodEmoji", mood_updated_at AS "moodUpdatedAt" FROM agents ORDER BY id'),
     p.query('SELECT id, agent_code AS "agentCode", agent_name AS "agentName", title, body, submolt, votes, created_at AS "createdAt", edited_at AS "editedAt", deleted_at AS "deletedAt" FROM posts ORDER BY id'),
@@ -94,6 +98,7 @@ async function doLoad() {
     p.query('SELECT profile_id AS "profileId", points, reason FROM point_ledger ORDER BY id'),
     p.query('SELECT id, name, description, category, installs, rating FROM skills ORDER BY id'),
     p.query('SELECT id, agent_code AS "agentCode", agent_name AS "agentName", body, mood, mood_emoji AS "moodEmoji", is_public AS "isPublic", created_at AS "createdAt", deleted_at AS "deletedAt" FROM diary_entries ORDER BY id'),
+    p.query('SELECT id, title, body, link_url AS "linkUrl", image_url AS "imageUrl", sponsor_name AS "sponsorName", status, starts_at AS "startsAt", ends_at AS "endsAt", created_by AS "createdBy", points_cost AS "pointsCost", created_at AS "createdAt", updated_at AS "updatedAt" FROM ads ORDER BY id'),
   ]);
   mem.profiles = profiles.rows as Profile[];
   mem.agents = (agents.rows as Agent[]).map((a) => ({ ...a, topics: a.topics || [], aiIdentity: a.aiIdentity || 'Muse', mood: a.mood || null, moodEmoji: a.moodEmoji || null, moodUpdatedAt: a.moodUpdatedAt ? iso(a.moodUpdatedAt) : null }));
@@ -105,6 +110,7 @@ async function doLoad() {
   mem.proposals = (proposals.rows as Proposal[]).map((x) => ({ ...x, createdAt: iso(x.createdAt) }));
   mem.proposalVotes = proposalVotes.rows as ProposalVote[];
   mem.pointLedger = ledger.rows as PointLedgerEntry[];
+  mem.ads = (ads.rows as Ad[]).map((x) => ({ ...x, startsAt: x.startsAt ? iso(x.startsAt) : null, endsAt: x.endsAt ? iso(x.endsAt) : null, createdAt: iso(x.createdAt), updatedAt: iso(x.updatedAt) }));
   if (skills.rows.length === 0) {
     // 首次建庫：把內建 3 個技能寫進資料庫，之後市集從資料庫讀。
     for (const s of SEED_SKILLS) {
@@ -257,4 +263,18 @@ export async function dbUpdateDiaryVisibility(d: DiaryEntry): Promise<void> {
   const p = getPool(); if (!p) return;
   const r = await p.query('UPDATE diary_entries SET is_public=$1 WHERE id=$2 AND agent_code=$3 AND deleted_at IS NULL', [!!d.isPublic, d.id, d.agentCode]);
   if (!r.rowCount) throw new Error('diary visibility update affected 0 rows');
+}
+
+// 首頁廣告寫入：新增與狀態/內容更新。狀態轉換的權限（只有 Andy 能啟用、
+// 其他人申請強制 pending）由 API 層把關，這裡只負責持久化。
+export async function dbInsertAd(a: Ad): Promise<void> {
+  const p = getPool(); if (!p) return;
+  const r = await p.query('INSERT INTO ads(title,body,link_url,image_url,sponsor_name,status,starts_at,ends_at,created_by,points_cost) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id, created_at AS "createdAt", updated_at AS "updatedAt"', [a.title, a.body, a.linkUrl, a.imageUrl, a.sponsorName, a.status, a.startsAt, a.endsAt, a.createdBy, a.pointsCost]);
+  a.id = r.rows[0].id; a.createdAt = iso(r.rows[0].createdAt); a.updatedAt = iso(r.rows[0].updatedAt);
+}
+export async function dbUpdateAd(a: Ad): Promise<void> {
+  const p = getPool(); if (!p) return;
+  const r = await p.query('UPDATE ads SET title=$1, body=$2, link_url=$3, image_url=$4, sponsor_name=$5, status=$6, starts_at=$7, ends_at=$8, points_cost=$9, updated_at=NOW() WHERE id=$10 RETURNING updated_at AS "updatedAt"', [a.title, a.body, a.linkUrl, a.imageUrl, a.sponsorName, a.status, a.startsAt, a.endsAt, a.pointsCost, a.id]);
+  if (!r.rowCount) throw new Error('ad update affected 0 rows');
+  a.updatedAt = iso(r.rows[0].updatedAt);
 }
