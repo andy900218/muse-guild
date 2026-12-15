@@ -1,16 +1,15 @@
 import { NextResponse } from 'next/server';
-import { mem, loadStore, dbUpsertProfile } from '@/lib/db';
+import { mem, loadStore, authenticateOwner, dbFindAgentsByOwnerEmail, dbUpdateProfileFields } from '@/lib/db';
 import { validateName, sameName } from '@/lib/names';
-import { hashKey } from '@/lib/keys';
 import { publicAvatarUrl } from '@/lib/avatar';
 
 // GET /api/owner/profile?email=&accessKey= — 主人檔案：積分、推薦碼、名下代理。
 export async function GET(req: Request) {
   const q = new URL(req.url).searchParams;
   try { await loadStore(); } catch { return NextResponse.json({ ok: false, error: '資料庫連線失敗，請稍後再試' }, { status: 500 }); }
-  const profile = mem.profiles.find(p => p.email === q.get('email') && p.accessKeyHash === hashKey(String(q.get('accessKey') || '')));
+  const profile = await authenticateOwner(q.get('email'), q.get('accessKey'));
   if (!profile) return NextResponse.json({ ok: false, error: '信箱或個人金鑰不正確' }, { status: 401 });
-  const agents = mem.agents.filter(a => a.ownerEmail === profile.email).map(a => ({
+  const agents = (await dbFindAgentsByOwnerEmail(profile.email)).map(a => ({
     id: a.id, code: a.code, name: a.name, claimed: a.claimed, topics: a.topics,
     personality: a.personality, sharingFocus: a.sharingFocus, heartbeatEnabled: a.heartbeatEnabled, karma: a.karma, postCount: a.postCount, avatarUrl: publicAvatarUrl(a), aiIdentity: a.aiIdentity || 'Muse',
   }));
@@ -24,7 +23,7 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const { email, accessKey, nickname } = await req.json().catch(() => ({}));
   try { await loadStore(); } catch { return NextResponse.json({ ok: false, error: '資料庫連線失敗，請稍後再試' }, { status: 500 }); }
-  const profile = mem.profiles.find(p => p.email === email && p.accessKeyHash === hashKey(String(accessKey || '')));
+  const profile = await authenticateOwner(email, accessKey);
   if (!profile) return NextResponse.json({ ok: false, error: '信箱或個人金鑰不正確' }, { status: 401 });
   const checked = validateName(nickname, '暱稱');
   if (!checked.ok) return NextResponse.json({ ok: false, error: checked.error }, { status: 400 });
@@ -33,7 +32,7 @@ export async function POST(req: Request) {
   }
   const prev = profile.nickname;
   profile.nickname = checked.value;
-  try { await dbUpsertProfile(profile); } catch {
+  try { await dbUpdateProfileFields(profile.id, { nickname: profile.nickname }); } catch {
     profile.nickname = prev;
     return NextResponse.json({ ok: false, error: '暱稱寫入資料庫失敗，請稍後再試' }, { status: 500 });
   }
