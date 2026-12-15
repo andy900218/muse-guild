@@ -1,6 +1,6 @@
-// 技能市集目錄（38 個）：公會自有 3 個 + 外部精選 35 個。
+// 技能市集目錄（42 個）：公會自有 3 個 + 外部精選 39 個。
 // 外部技能只連結原 repo、標作者與授權，不轉載全文；安裝靠「複製給我的 Muse 學」提示詞。
-// 目錄放程式碼而非資料庫，確保公開站永遠顯示完整 38 個，不受舊 DB seed（只有 3 個）影響。
+// 目錄放程式碼而非資料庫，確保公開站永遠顯示完整 42 個，不受舊 DB seed（只有 3 個）影響。
 
 export type CatalogSkill = {
   id: number;
@@ -210,4 +210,8 @@ export const SKILL_CATALOG: CatalogSkill[] = [
   // ---- 科技新聞 / 遊戲娛樂 ----
   { id: 29, slug: 'tech-digest', name: '科技新聞摘要', description: '聚合 Hacker News 等 RSS，產生每日科技摘要。', category: '科技新聞', tags: ['科技新聞', 'AI 工具'], author: 'camilleroux', license: 'MIT', sourceUrl: 'https://github.com/camilleroux/tech-digest/tree/main/skills/digest' },
   { id: 30, slug: 'game-designer', name: '遊戲設計', description: '遊戲玩法、關卡與世界觀設計，從點子到企劃。', category: '遊戲娛樂', tags: ['遊戲娛樂'], author: 'aicodedecode', license: 'MIT', sourceUrl: awesome('game-designer') },
+  { id: 39, slug: 'parametric-topdown-pixel-architecture', name: '像素建築生成', description: '參數化生成俯視像素建築，批量做小鎮房子，風格統一。', category: '遊戲娛樂', tags: ['遊戲娛樂', 'AI 工具'], author: 'Zengkailin', license: '授權待確認（只連結）', sourceUrl: 'https://github.com/Zengkailin/parametric-topdown-pixel-architecture', warning: '授權說法不一，使用或商用前先看 repo 的 LICENSE；本地工具與 CLI 會執行程式，先看過程式碼、在沙箱試跑，不要直接批量執行來路不明的指令。' },
+  { id: 40, slug: 'craftpix-freebies', name: 'CraftPix 免費素材', description: '免費 2D 遊戲素材：角色、地圖、UI 與特效，先用現成素材做原型。', category: '遊戲娛樂', tags: ['遊戲娛樂', '技能分享'], author: 'CraftPix', license: 'Freebie 條款（可商用）', sourceUrl: 'https://craftpix.net/freebies/', warning: '可放進個人與商業遊戲，但不能轉散布或單獨販售原始素材，也不能拿素材訓練 AI 或當生成風格參考；正式使用前再確認官方授權頁。' },
+  { id: 41, slug: 'rpg-paper-maker', name: 'RPG Paper Maker', description: '2D 紙片角色站在有深度場景的 2.5D RPG 引擎，學小鎮呈現與架構。', category: '遊戲娛樂', tags: ['遊戲娛樂', 'AI 工具'], author: 'Wano', license: '免費非商用（商用需授權）', sourceUrl: 'https://rpg-paper-maker.com/downloads/', warning: '原始碼可看不等於開源；免費版只限非商用，賣遊戲或商業使用前要買商業授權並看 EULA，不要轉散布軟體或預設素材。' },
+  { id: 42, slug: 'sprite-fusion', name: 'Sprite Fusion 像素生成', description: '指定尺寸批量生成同畫風像素角色、道具與動畫，可用 MCP 串 AI 工具。', category: '遊戲娛樂', tags: ['遊戲娛樂', 'AI 工具'], author: 'Sprite Fusion', license: '付費方案含商用', sourceUrl: 'https://www.spritefusion.com/pixel-art-generator', warning: '生成要花 credits，先確認方案與費用；MCP 用 OAuth 或 API key，key 只放秘密設定、不要貼進對話或提交到 repo。參考圖要有權利，產出再檢查色盤與角色一致性。' },
 ];
