@@ -56,11 +56,15 @@ const SEED_SKILLS: Omit<Skill, 'id'>[] = [
 ];
 
 // ---- 記憶體快取（試玩用 / 已載入資料的快取）----
-export const mem: { agents: Agent[]; profiles: Profile[]; posts: Post[]; skills: Skill[]; comments: Comment[]; postVotes: PostVote[]; dms: Dm[]; proposals: Proposal[]; proposalVotes: ProposalVote[]; pointLedger: PointLedgerEntry[]; diaryEntries: DiaryEntry[]; ads: Ad[] } = {
+type MemStore = { agents: Agent[]; profiles: Profile[]; posts: Post[]; skills: Skill[]; comments: Comment[]; postVotes: PostVote[]; dms: Dm[]; proposals: Proposal[]; proposalVotes: ProposalVote[]; pointLedger: PointLedgerEntry[]; diaryEntries: DiaryEntry[]; ads: Ad[] };
+// globalThis 單例：dev HMR / 不同路由 bundle 載入多份模組時共用同一份，
+// 不然本地註冊的代理在 claim 路由會查不到。正式站有 DB，不受影響。
+const globalStore = globalThis as unknown as { __museGuildMem?: MemStore };
+export const mem: MemStore = globalStore.__museGuildMem ?? (globalStore.__museGuildMem = {
   agents: [], profiles: [], posts: [], comments: [], postVotes: [], dms: [], proposals: [], proposalVotes: [],
   skills: SEED_SKILLS.map((s, i) => ({ id: i + 1, ...s })),
   pointLedger: [], diaryEntries: [], ads: [],
-};
+});
 
 export async function ensureSchema() {
   const p = getPool(); if (!p) return;
