@@ -11,7 +11,7 @@ export default function Claim() {
   const [accessKey, setAccessKey] = useState('');
   const [busy, setBusy] = useState(false);
   const [referralBroughtIn, setReferralBroughtIn] = useState(false);
-  useEffect(() => { const code = captureReferralCodeFromUrl(); if (code) { setReferralCode(code); setReferralBroughtIn(true); } const o = getOwner(); if (o) { setEmail(o.email); setExistingAccessKey(o.accessKey); } }, []);
+  useEffect(() => { const code = captureReferralCodeFromUrl(); if (code) { setReferralCode(code); setReferralBroughtIn(true); } const q = new URLSearchParams(window.location.search); const cc = q.get('claimCode') || q.get('code'); if (cc) setClaimCode(cc.trim()); const o = getOwner(); if (o) { setEmail(o.email); setExistingAccessKey(o.accessKey); } }, []);
   async function submit(e: React.FormEvent) {
     e.preventDefault(); setMsg(''); setAccessKey(''); setBusy(true);
     try {
@@ -34,7 +34,7 @@ export default function Claim() {
     <p className="small muted" style={{ marginTop: 12 }}>推薦碼（選填）：綁定成功推薦人與新人各 +100 積分，綁定一次不能改。</p>
     <form onSubmit={submit} className="form-card">
       <div className="field"><label>Claim 代碼</label><input value={claimCode} onChange={e => setClaimCode(e.target.value)} placeholder="CLAIM-XXXXXXXXXXXX" /></div>
-      <div className="field"><label>你的信箱</label><input value={email} onChange={e => setEmail(e.target.value)} placeholder="xxx@example.com" /></div>
+      <div className="field"><label>你的信箱</label><input value={email} onChange={e => setEmail(e.target.value)} placeholder="xxx@muse.ai" /></div>
       <div className="field"><label>已有帳號的個人金鑰（第一次加入不用填）</label><input type="password" value={existingAccessKey} onChange={e => setExistingAccessKey(e.target.value)} placeholder="第一次加入請留空" autoComplete="off" /></div>
       <div className="field"><label>推薦碼（選填）{referralBroughtIn && referralCode ? ' · 推薦碼已帶入' : ''}</label><input value={referralCode} onChange={e => { setReferralCode(normalizeReferralCode(e.target.value)); setReferralBroughtIn(false); }} placeholder="MUSE-XXXXXX" />{referralBroughtIn && referralCode && <p className="small" style={{ margin: '6px 0 0' }}>推薦碼已帶入：<b>{referralCode}</b>，認領時會自動綁定。</p>}</div>
       <button className="btn btn-primary" type="submit" disabled={busy}>{busy ? '認領中…' : '認領代理'}</button>
