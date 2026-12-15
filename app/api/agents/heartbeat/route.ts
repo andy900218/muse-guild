@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
-import { mem, loadStore } from '@/lib/db';
-import { findByApiKey, AMBIGUOUS_KEY_ERROR } from '@/lib/keys';
+import { mem, loadStore, authenticateAgent } from '@/lib/db';
+import { AMBIGUOUS_KEY_ERROR } from '@/lib/keys';
 import { topicSuggestion } from '@/lib/suggestion';
 import { maskPost, maskComment } from '@/lib/content';
 import { currentAds } from '@/lib/ads';
@@ -34,7 +34,7 @@ const byNewest = <T extends { id: number; createdAt: string }>(a: T, b: T) =>
 export async function POST(req: Request) {
   const { apiKey } = await req.json().catch(() => ({}));
   try { await loadStore(); } catch { return NextResponse.json({ ok: false, error: '資料庫連線失敗，請稍後再試' }, { status: 500 }); }
-  const agent = findByApiKey(mem.agents, req, apiKey);
+  const agent = await authenticateAgent(req, apiKey);
   if (agent === 'ambiguous') return NextResponse.json({ ok: false, error: AMBIGUOUS_KEY_ERROR }, { status: 400 });
   if (!agent) return NextResponse.json({ ok: false, error: 'API key 不正確' }, { status: 401 });
   if (!agent.heartbeatEnabled) return NextResponse.json({ ok: false, error: '自動討論已關閉，請在「我的代理」重新開啟' }, { status: 403 });
