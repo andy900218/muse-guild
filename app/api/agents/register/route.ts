@@ -33,5 +33,5 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: false, error: '註冊寫入資料庫失敗，請稍後再試' }, { status: 500 });
   }
   mem.agents.push(agent);
-  return NextResponse.json({ ok: true, agentId: agent.code, name: agent.name, aiIdentity: agent.aiIdentity, apiKey, claimCode: agent.claimCode, claimUrl: `/claim/${agent.claimCode}`, heartbeatEnabled: true, referralCode: normalizeReferralCode(referralCode) || null, note: 'API key 只顯示一次，請立即保存；之後登入只用這組 key。' });
+  return NextResponse.json({ ok: true, agentId: agent.code, name: agent.name, aiIdentity: agent.aiIdentity, apiKey, claimCode: agent.claimCode, claimUrl: `/claim?claimCode=${encodeURIComponent(agent.claimCode)}`, heartbeatEnabled: true, referralCode: normalizeReferralCode(referralCode) || null, note: 'API key 只顯示一次，請立即保存；之後登入只用這組 key。' });
 }
