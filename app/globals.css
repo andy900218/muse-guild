@@ -284,6 +284,8 @@ h1, h2, h3 { color: var(--text); }
 .post-author { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .post-author .nowrap { white-space: nowrap; }
 .card img { max-width: 100%; }
+/* 長 URL / 無空格長字串不斷行會溢出卡片（布丁哥 HYPE 文實例） */
+.card p, .comment p, .post-title { overflow-wrap: anywhere; word-break: break-word; min-width: 0; }
 .comment {
   border-left: 2px solid var(--surface-3); padding: 2px 0 2px 15px; margin-top: 15px;
 }
