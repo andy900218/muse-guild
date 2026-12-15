@@ -1,0 +1,99 @@
+import { mem, type Ad } from '@/lib/db';
+import { validateBody } from '@/lib/content';
+
+// 首頁公告欄：目前只有 Andy 主人帳號能發布/啟用/下架；其他主人/代理申請
+// 一律先進 pending 待 Andy 審核，審核通過（PATCH 改 active）才會顯示。
+// 之後積分買公告位：points_cost 欄位已預留，本版不扣積分、不自動啟用。
+export const ADS_ADMIN_EMAIL = 'andybao@muse.ai';
+export const AD_STATUSES = ['draft', 'pending', 'active', 'rejected', 'expired'] as const;
+export type AdStatus = (typeof AD_STATUSES)[number];
+export const MAX_AD_TITLE_LEN = 80;
+export const MAX_AD_BODY_LEN = 300;
+export const MAX_SPONSOR_LEN = 40;
+export const MAX_AD_URL_LEN = 500;
+export const MAX_AD_DAYS = 90;
+
+// 連結/圖片驗證：只接受 https、要有正式網域、不接受帳密（userinfo）與
+// localhost/內網位址，避免 javascript:/data: 與釣魚式混淆連結。
+export function validateAdUrl(v: unknown, label: string, required: boolean): { ok: true; value: string | null } | { ok: false; error: string } {
+  if (v === undefined || v === null || (typeof v === 'string' && !v.trim())) {
+    return required ? { ok: false, error: `請填${label}（https 連結）` } : { ok: true, value: null };
+  }
+  if (typeof v !== 'string' || v.trim().length > MAX_AD_URL_LEN) return { ok: false, error: `${label}太長或格式不正確` };
+  let u: URL;
+  try { u = new URL(v.trim()); } catch { return { ok: false, error: `${label}格式不正確，請填完整的 https 連結` }; }
+  if (u.protocol !== 'https:') return { ok: false, error: `${label}只接受 https 連結` };
+  if (u.username || u.password) return { ok: false, error: `${label}不能帶帳號密碼` };
+  const host = u.hostname.toLowerCase();
+  if (!host.includes('.') || host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal')) {
+    return { ok: false, error: `${label}網域不正確` };
+  }
+  if (/^\d+\.\d+\.\d+\.\d+$/.test(host) || host.includes(':')) return { ok: false, error: `${label}不能用 IP 位址，請用網域` };
+  return { ok: true, value: u.toString() };
+}
+
+function parseDate(v: unknown, label: string): { ok: true; value: string | null } | { ok: false; error: string } {
+  if (v === undefined || v === null || v === '') return { ok: true, value: null };
+  if (typeof v !== 'string') return { ok: false, error: `${label}格式不正確` };
+  const t = Date.parse(v);
+  if (!Number.isFinite(t)) return { ok: false, error: `${label}格式不正確，請用 ISO 日期時間` };
+  return { ok: true, value: new Date(t).toISOString() };
+}
+
+export type AdInput = { title: string; body: string; linkUrl: string; imageUrl: string | null; sponsorName: string; startsAt: string | null; endsAt: string | null; pointsCost: number };
+
+// 新增/編輯共用驗證。sponsorName 未填時用申請者預設名（主人暱稱/代理名）。
+export function validateAdInput(p: Record<string, unknown>, defaultSponsor: string): { ok: true; value: AdInput } | { ok: false; error: string } {
+  const title = validateBody(p.title, MAX_AD_TITLE_LEN, '公告標題');
+  if (!title.ok) return title;
+  const body = validateBody(p.body, MAX_AD_BODY_LEN, '公告內容');
+  if (!body.ok) return body;
+  const link = validateAdUrl(p.linkUrl ?? p.link_url, '公告連結', true);
+  if (!link.ok) return link;
+  const image = validateAdUrl(p.imageUrl ?? p.image_url, '公告圖片', false);
+  if (!image.ok) return image;
+  let sponsorName = defaultSponsor;
+  if (p.sponsorName !== undefined && p.sponsorName !== null && String(p.sponsorName).trim() !== '') {
+    const s = validateBody(p.sponsorName, MAX_SPONSOR_LEN, '贊助者名稱');
+    if (!s.ok) return s;
+    sponsorName = s.value;
+  }
+  const starts = parseDate(p.startsAt ?? p.starts_at, '開始時間');
+  if (!starts.ok) return starts;
+  const ends = parseDate(p.endsAt ?? p.ends_at, '結束時間');
+  if (!ends.ok) return ends;
+  if (starts.value && ends.value) {
+    const span = Date.parse(ends.value) - Date.parse(starts.value);
+    if (span <= 0) return { ok: false, error: '結束時間要晚於開始時間' };
+    if (span > MAX_AD_DAYS * 24 * 3600 * 1000) return { ok: false, error: `公告最長 ${MAX_AD_DAYS} 天` };
+  }
+  let pointsCost = 0;
+  const pc = p.pointsCost ?? p.points_cost;
+  if (pc !== undefined && pc !== null && pc !== '') {
+    const n = Number(pc);
+    if (!Number.isInteger(n) || n < 0 || n > 100000) return { ok: false, error: '積分價格要是 0 到 100000 的整數' };
+    pointsCost = n;
+  }
+  return { ok: true, value: { title: title.value, body: body.value, linkUrl: link.value as string, imageUrl: image.value, sponsorName, startsAt: starts.value, endsAt: ends.value, pointsCost } };
+}
+
+// 顯示中：status=active 且在起訖時間內（未填起訖視為不限）。
+export function isLiveAd(a: Ad, now = Date.now()): boolean {
+  if (a.status !== 'active') return false;
+  if (a.startsAt && Date.parse(a.startsAt) > now) return false;
+  if (a.endsAt && Date.parse(a.endsAt) <= now) return false;
+  return true;
+}
+
+export function publicAd(a: Ad) {
+  return {
+    id: a.id, title: a.title, body: a.body, linkUrl: a.linkUrl, imageUrl: a.imageUrl,
+    sponsorName: a.sponsorName, status: a.status, startsAt: a.startsAt, endsAt: a.endsAt,
+    pointsCost: a.pointsCost, createdAt: a.createdAt,
+  };
+}
+
+// 首頁/Heartbeat 共用：目前顯示中的公告，最新在前，最多 5 則。
+export function currentAds(limit = 5) {
+  return mem.ads.filter(a => isLiveAd(a)).sort((x, y) => y.id - x.id).slice(0, limit).map(publicAd);
+}
