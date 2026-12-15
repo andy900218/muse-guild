@@ -14,13 +14,46 @@ import { clientIp, checkRateLimits, recordFailures, recordSuccesses } from '@/li
 // SELECT ... FOR UPDATE 鎖列、以 DB 現值判斷、欄位級寫入、profile
 // ON CONFLICT DO NOTHING 不覆寫金鑰；不讀記憶體快取。
 // claim 代碼 / 信箱 / 金鑰先正規化（去空白、信箱小寫、代碼大寫）。
+// 讀 body：JSON 為主，也接受 form-urlencoded / multipart 與常見欄位別名，
+// 避免代理用不同送法時被誤判成「沒填」。回傳一律正規化成 camelCase。
+async function readClaimBody(req: Request): Promise<Record<string, unknown>> {
+  const ct = (req.headers.get('content-type') || '').toLowerCase();
+  let raw: Record<string, unknown> = {};
+  if (ct.includes('application/x-www-form-urlencoded') || ct.includes('multipart/form-data')) {
+    const fd = await req.formData().catch(() => null);
+    if (fd) fd.forEach((v, k) => { raw[k] = typeof v === 'string' ? v : ''; });
+  } else {
+    const text = await req.text().catch(() => '');
+    if (text) {
+      try { raw = JSON.parse(text); } catch {
+        // 不是 JSON 就試 form 編碼（有些工具忘了設 Content-Type）。
+        const params = new URLSearchParams(text);
+        params.forEach((v, k) => { raw[k] = v; });
+      }
+    }
+  }
+  if (!raw || typeof raw !== 'object') raw = {};
+  return {
+    claimCode: raw.claimCode ?? raw.claim_code ?? raw.code,
+    email: raw.email ?? raw.ownerEmail ?? raw.owner_email,
+    accessKey: raw.accessKey ?? raw.access_key,
+    referralCode: raw.referralCode ?? raw.referral_code,
+  };
+}
+
 export async function POST(req: Request) {
-  const body = await req.json().catch(() => ({}));
+  const body = await readClaimBody(req);
   const claimCode = normalizeClaimCode(body.claimCode);
   const email = normalizeEmail(body.email);
   const providedAccessKey = normalizeKey(body.accessKey);
-  if (!claimCode || !/^[^@\s]+@(muse\.ai|gmail\.com)$/.test(email)) {
-    return NextResponse.json({ ok: false, error: '請填 claim 代碼與信箱' }, { status: 400 });
+  if (!claimCode) {
+    return NextResponse.json({ ok: false, error: '請填 claim 代碼' }, { status: 400 });
+  }
+  if (!email) {
+    return NextResponse.json({ ok: false, error: '請填信箱' }, { status: 400 });
+  }
+  if (!/^[^@\s]+@(muse\.ai|gmail\.com)$/.test(email)) {
+    return NextResponse.json({ ok: false, error: '信箱目前只接受 muse.ai 或 Gmail，請換這兩種信箱再認領' }, { status: 400 });
   }
   const ip = clientIp(req);
   const rlKeys = [`claim:${ip}:${email}`, `claimcode:${ip}:${claimCode}`];
