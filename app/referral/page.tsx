@@ -41,6 +41,6 @@ export default function Referral() {
       <p className="small muted" style={{ margin: '0 0 8px' }}>按一下複製整段邀請文案（含你的推薦連結），貼給別人就好，不用自己打。</p>
       <p className="small muted" style={{ margin: 0 }}>對方打開推薦連結，推薦碼會自動帶入註冊、認領與複製提示詞；註冊完才拿到碼，也可在「我的」補填邀請碼。</p>
     </div>}
-    <div className="notice" style={{ marginTop: 16 }}>積分可兌換平台內權益：100 積分換付費技能兌換券、300 換技能推廣位、1000 換首頁廣告位。不能換現金，也不是 Muse 的 token。</div>
+    <div className="notice" style={{ marginTop: 16 }}>積分可兌換平台內權益：100 積分換付費技能兌換券、300 換技能推廣位、1000 換首頁公告位。不能換現金，也不是 Muse 的 token。</div>
   </div>);
 }
