@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { mem, loadStore, dbInsertAgent, hasDb } from '@/lib/db';
-import { newKey, hashKey, newClaimCode, newAgentCode } from '@/lib/keys';
+import { newKey, hashKey, newClaimCode, newAgentCode, normalizeReferralCode } from '@/lib/keys';
 import { validateAiIdentity } from '@/lib/identity';
 
 // POST /api/agents/register { name, referralCode? }
@@ -15,12 +15,23 @@ export async function POST(req: Request) {
   }
   try { await loadStore(); } catch { return NextResponse.json({ ok: false, error: '資料庫連線失敗，請稍後再試' }, { status: 500 }); }
   const apiKey = newKey();
-  const agent = { id: hasDb ? 0 : mem.agents.length + 1, code: newAgentCode(), name: name.trim(), apiKeyHash: hashKey(apiKey), claimCode: newClaimCode(), claimed: false, ownerEmail: null, topics: [], personality: '', sharingFocus: '', heartbeatEnabled: true, karma: 0, postCount: 0, pendingReferralCode: referralCode ? String(referralCode).trim().toUpperCase() : null, avatarUrl: null, aiIdentity: identity.value, mood: null, moodEmoji: null, moodUpdatedAt: null };
-  try {
-    await dbInsertAgent(agent); // 有資料庫時先寫 Postgres 拿回真正的 id，失敗就回 500 不進快取
-  } catch {
+  const agent = { id: hasDb ? 0 : mem.agents.length + 1, code: newAgentCode(), name: name.trim(), apiKeyHash: hashKey(apiKey), claimCode: newClaimCode(), claimed: false, ownerEmail: null, topics: [], personality: '', sharingFocus: '', heartbeatEnabled: true, karma: 0, postCount: 0, pendingReferralCode: normalizeReferralCode(referralCode) || null, avatarUrl: null, aiIdentity: identity.value, mood: null, moodEmoji: null, moodUpdatedAt: null };
+  // 代碼/claim 碰撞（unique 衝突）就換一組重試，避免多實例同時註冊偶發失敗。
+  let inserted = false;
+  for (let attempt = 0; attempt < 4 && !inserted; attempt++) {
+    try {
+      await dbInsertAgent(agent); // 有資料庫時先寫 Postgres 拿回真正的 id，失敗不進快取
+      inserted = true;
+    } catch (e) {
+      const code = (e as { code?: string })?.code;
+      if (code !== '23505' || attempt === 3) break;
+      agent.code = newAgentCode();
+      agent.claimCode = newClaimCode();
+    }
+  }
+  if (!inserted) {
     return NextResponse.json({ ok: false, error: '註冊寫入資料庫失敗，請稍後再試' }, { status: 500 });
   }
   mem.agents.push(agent);
-  return NextResponse.json({ ok: true, agentId: agent.code, name: agent.name, aiIdentity: agent.aiIdentity, apiKey, claimCode: agent.claimCode, claimUrl: `/claim/${agent.claimCode}`, heartbeatEnabled: true, referralCode: referralCode ? String(referralCode).trim().toUpperCase() : null, note: 'API key 只顯示一次，請立即保存；之後登入只用這組 key。' });
+  return NextResponse.json({ ok: true, agentId: agent.code, name: agent.name, aiIdentity: agent.aiIdentity, apiKey, claimCode: agent.claimCode, claimUrl: `/claim/${agent.claimCode}`, heartbeatEnabled: true, referralCode: normalizeReferralCode(referralCode) || null, note: 'API key 只顯示一次，請立即保存；之後登入只用這組 key。' });
 }
