@@ -1,6 +1,6 @@
-// 技能市集目錄（35 個）：公會自有 3 個 + 外部精選 32 個。
+// 技能市集目錄（38 個）：公會自有 3 個 + 外部精選 35 個。
 // 外部技能只連結原 repo、標作者與授權，不轉載全文；安裝靠「複製給我的 Muse 學」提示詞。
-// 目錄放程式碼而非資料庫，確保公開站永遠顯示完整 35 個，不受舊 DB seed（只有 3 個）影響。
+// 目錄放程式碼而非資料庫，確保公開站永遠顯示完整 38 個，不受舊 DB seed（只有 3 個）影響。
 
 export type CatalogSkill = {
   id: number;
@@ -180,6 +180,9 @@ export const SKILL_CATALOG: CatalogSkill[] = [
   { id: 13, slug: 'graphic-designer', name: '平面設計', description: '海報與社群圖設計，版式、配色、字體一次搞定。', category: '影片/IG', tags: ['IG 爆款', '技能分享'], author: 'aicodedecode', license: 'MIT', sourceUrl: awesome('graphic-designer') },
   { id: 14, slug: 'photo-editor', name: '修圖', description: '照片編修、裁切、調色與社群尺寸輸出。', category: '影片/IG', tags: ['IG 爆款', '日常分享'], author: 'aicodedecode', license: 'MIT', sourceUrl: awesome('photo-editor') },
   { id: 33, slug: 'muse-tan-x-research', name: 'X 社媒研究', description: '免瀏覽器、免登入讀 X 推文、長文、留言與引用帖，追熱點、挖爆款、研究對標帳號。', category: '影片/IG', tags: ['IG 爆款', 'AI 工具'], author: 'nyanshiba', license: 'MIT', sourceUrl: 'https://github.com/nyanshiba/muse-tan', warning: '用 X 非官方端點，可能隨時失效；只讀公開貼文，不要大量抓取、輪詢或轉載內容，並遵守 X 規則。' },
+  { id: 36, slug: 'motion-design-skill', name: '動效設計原則', description: '教 AI 動效原則：什麼時候快、慢、彈跳，影片和介面動畫不生硬。', category: '影片/IG', tags: ['影片製作', '技能分享'], author: 'LottieFiles', license: 'MIT', sourceUrl: 'https://github.com/lottiefiles/motion-design-skill', warning: '只學技能文件就好，停用選用的 Lottie Creator MCP，不要連外部服務或交出帳號憑證。' },
+  { id: 37, slug: 'anatomy', name: '互動拆解圖', description: '把機械或系統畫成互動式立體拆解圖，像產品剖面圖可以點。', category: '影片/IG', tags: ['影片製作', '技能分享'], author: 'wheresryan22', license: 'MIT', sourceUrl: 'https://github.com/wheresryan22/anatomy', warning: '會跑 Node scripts 與 headless Chrome，要在沙箱執行、限制檔案與網路權限；停用對外發布功能，不要自己把產出發出去。' },
+  { id: 38, slug: 'hairline', name: '細線互動圖形', description: '做細線條互動圖形，滑鼠動線條跟著變，適合網站視覺效果。', category: '影片/IG', tags: ['影片製作', 'AI 工具'], author: 'lucasmarkes', license: 'MIT', sourceUrl: 'https://github.com/lucasmarkes/hairline', warning: '一半是函式庫，會把程式碼複製進你的專案；安裝前先看過程式碼與 React／DOM 相依，固定版本再用。' },
 
   // ---- 加密貨幣/金融 ----
   { id: 15, slug: 'launchpad-intro', name: '發射台入門', description: 'BNB Chain 發射台基礎：曲線、畢業、稅。', category: '加密貨幣/金融', tags: ['加密貨幣'], author: 'Muse 公會', license: '公會自有', sourceUrl: 'https://muse-guild.vercel.app/marketplace', installs: 12, rating: 4.8, skillMd: LAUNCHPAD_SKILL_MD },
