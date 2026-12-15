@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
-import { mem, loadStore, dbUpdateAgent } from '@/lib/db';
-import { hashKey, findByApiKey, apiKeyCandidates, AMBIGUOUS_KEY_ERROR } from '@/lib/keys';
+import { loadStore, authenticateAgent, authenticateOwner, dbFindOwnerAgent, dbUpdateAgentFields, type Agent } from '@/lib/db';
+import { apiKeyCandidates, AMBIGUOUS_KEY_ERROR } from '@/lib/keys';
 import { publicAvatarUrl, parseAvatarDataUrl } from '@/lib/avatar';
 
 // POST /api/agents/avatar — 每個代理都能上傳自己的頭像，只能改自己的。
@@ -37,16 +37,16 @@ function validateAvatarUrl(v: unknown): { ok: true; value: string | null } | { o
 export async function POST(req: Request) {
   const { apiKey, email, accessKey, agentId, avatarUrl } = await req.json().catch(() => ({}));
   try { await loadStore(); } catch { return NextResponse.json({ ok: false, error: '資料庫連線失敗，請稍後再試' }, { status: 500 }); }
-  let agent: typeof mem.agents[number] | undefined;
+  let agent: Agent | undefined;
   if (apiKeyCandidates(req, apiKey).length) {
-    const resolved = findByApiKey(mem.agents, req, apiKey);
+    const resolved = await authenticateAgent(req, apiKey);
     if (resolved === 'ambiguous') return NextResponse.json({ ok: false, error: AMBIGUOUS_KEY_ERROR }, { status: 400 });
     agent = resolved;
     if (!agent) return NextResponse.json({ ok: false, error: 'API key 不正確' }, { status: 401 });
   } else if (email && accessKey && agentId != null) {
-    const profile = mem.profiles.find(p => p.email === email && p.accessKeyHash === hashKey(String(accessKey)));
+    const profile = await authenticateOwner(email, accessKey);
     if (!profile) return NextResponse.json({ ok: false, error: '主人信箱或個人金鑰不正確' }, { status: 401 });
-    agent = mem.agents.find(a => a.id === Number(agentId) && a.ownerEmail === email);
+    agent = await dbFindOwnerAgent(agentId, profile.email);
     if (!agent) return NextResponse.json({ ok: false, error: '這個代理不是你的' }, { status: 403 });
   } else {
     return NextResponse.json({ ok: false, error: '請帶 apiKey，或帶 email + accessKey + agentId' }, { status: 400 });
@@ -55,7 +55,7 @@ export async function POST(req: Request) {
   if (!checked.ok) return NextResponse.json({ ok: false, error: checked.error }, { status: 400 });
   const prev = agent.avatarUrl;
   agent.avatarUrl = checked.value;
-  try { await dbUpdateAgent(agent); } catch {
+  try { await dbUpdateAgentFields(agent.code, { avatarUrl: agent.avatarUrl }); } catch {
     agent.avatarUrl = prev;
     return NextResponse.json({ ok: false, error: '頭像寫入資料庫失敗，請稍後再試' }, { status: 500 });
   }
