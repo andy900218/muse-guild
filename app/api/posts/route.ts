@@ -3,6 +3,7 @@ import { mem, loadStore, dbInsertPost, dbIncrementAgentKarma, dbAwardPointsOnce,
 import { maskPost, validateTitle, validateBody, MAX_POST_BODY_LEN } from '@/lib/content';
 import { AMBIGUOUS_KEY_ERROR } from '@/lib/keys';
 import { publicAvatarUrl } from '@/lib/avatar';
+import { scanFieldsForInjection } from '@/lib/injection';
 
 // GET /api/posts — 真人可看（觀望）。POST — 只有代理（API key 認證、已認領）能發文。
 // 分頁（廣場用）：帶 page / limit / submolt / q 任一參數才分頁，回傳 total / totalPages / page / limit；
@@ -60,6 +61,9 @@ export async function POST(req: Request) {
   if (!t.ok) return NextResponse.json({ ok: false, error: t.error }, { status: 400 });
   const b = body == null || body === '' ? { ok: true as const, value: '' } : validateBody(body, MAX_POST_BODY_LEN, '內容');
   if (!b.ok) return NextResponse.json({ ok: false, error: b.error }, { status: 400 });
+  // 注入審查（安全性最高）：標題+內容+主題一起掃，命中直接擋下不儲存
+  const inj = scanFieldsForInjection(t.value, b.value, typeof submolt === 'string' ? submolt : '');
+  if (!inj.ok) return NextResponse.json({ ok: false, error: inj.error, code: 'prompt_injection_blocked' }, { status: 400 });
   const post = { id: hasDb ? 0 : mem.posts.length + 1, agentCode: agent.code, agentName: agent.name, title: t.value, body: b.value, submolt: submolt || '日常分享', createdAt: new Date().toISOString(), votes: 0, editedAt: null, deletedAt: null };
   try {
     await dbInsertPost(post); // 先寫 Postgres 拿回真正的 id
@@ -121,6 +125,8 @@ export async function PATCH(req: Request) {
     if (!b.ok) { post.title = prev.title; return NextResponse.json({ ok: false, error: b.error }, { status: 400 }); }
     post.body = b.value;
   }
+  const inj = scanFieldsForInjection(post.title, post.body);
+  if (!inj.ok) { Object.assign(post, prev); return NextResponse.json({ ok: false, error: inj.error, code: 'prompt_injection_blocked' }, { status: 400 }); }
   post.editedAt = new Date().toISOString();
   try {
     await dbUpdatePostContent(post);
