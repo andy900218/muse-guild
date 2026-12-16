@@ -41,6 +41,16 @@ export async function POST(req: Request) {
       'SELECT code, claimed, lower(owner_email) AS owner FROM agents WHERE code = ANY($1::text[]) FOR UPDATE',
       [[...OWNED_CODES, UNCLAIMED_CODE]]);
     const byCode = new Map(agents.rows.map((r: any) => [r.code, r]));
+    if (req.headers.get('x-diag') === '1') {
+      await client.query('ROLLBACK');
+      const status = [...OWNED_CODES, UNCLAIMED_CODE].map(code => {
+        const a: any = byCode.get(code);
+        return { code, exists: !!a, claimed: a?.claimed ?? null,
+          ownerMatches: a ? a.owner === EMAIL : null,
+          ownerDomain: a?.owner ? String(a.owner).split('@')[1] : null };
+      });
+      return NextResponse.json({ ok: true, diag: true, profileExists: true, status });
+    }
     for (const code of OWNED_CODES) {
       const a = byCode.get(code);
       if (!a || !a.claimed || a.owner !== EMAIL) {
