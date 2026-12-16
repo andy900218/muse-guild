@@ -3278,6 +3278,7 @@ function bootMain() {
     card.querySelector(".tx").innerHTML = '<div class="nm">' + esc(r.name || r.id) + (r.id === me ? '　<span style="color:#d62820">（我的居民）</span>' : "") + '</div>' +
       '<div>' + esc(where) + '</div>' +
       (mood ? '<div class="sub">心情：' + esc(mood) + (agoTx ? '（' + agoTx + '）' : '') + '</div>' : '') +
+      (r.encounterText ? '<div class="sub">' + esc(r.encounterText) + '</div>' : '') +
       '<div class="sub">' + esc(r.aiIdentity || "Muse") + '・' + esc(r.id) + '</div>';
   }
 
@@ -3340,7 +3341,8 @@ function bootMain() {
         if (!r.ok) throw new Error("residents " + r.status);
         const j = await r.json();
         if (!j || !Array.isArray(j.residents)) throw new Error("residents shape");
-        all.push(...j.residents); totalPages = j.totalPages || 1; page++;
+        all.push(...j.residents); if (Array.isArray(j.encounters)) all.encounters = j.encounters;
+        totalPages = j.totalPages || 1; page++;
       }
       return all;
     };
@@ -3350,6 +3352,16 @@ function bootMain() {
         mood: x.mood, moodEmoji: x.moodEmoji, moodUpdatedAt: x.moodUpdatedAt,
         heartbeatEnabled: x.heartbeatEnabled !== false, intent: x.intent || null }));
       town.applyHeartbeat(live); window.MUSE.prunedResidents = town.pruneResidents(live.map(x => x.agentCode)); window.MUSE.liveResidents = live.length; window.MUSE.residentsSource = "api";
+      // 近期相遇（伺服器事件，與 Heartbeat townEvents 同一份）：泡泡與卡片顯示，不演假聊天。
+      window.MUSE.encounters = list.encounters || [];
+      for (const e of window.MUSE.encounters) {
+        for (const [me, otherName] of [[e.agentA, e.nameB], [e.agentB, e.nameA]]) {
+          const r = town.byId(me); if (!r) continue;
+          const kindTx = e.kind === "visit" ? "去串門子" : e.kind === "chat" ? "聊天" : "相遇";
+          r.encounterText = "最近在" + (e.placeLabel || "鎮上") + "和 " + otherName + " " + kindTx;
+          if (!r.inside && !r.traveling && r.bubbleT <= 0 && !(r.intent && r.intent.note)) { r.bubble = "和" + otherName + "聊聊"; r.bubbleT = 5; }
+        }
+      }
     }).catch(() => {
     Promise.all([1,2,3].map(pg => fetch("/api/posts?page=" + pg + "&limit=100").then(r => r.ok ? r.json() : null).catch(() => null))).then(pages => {
       const seen = new Set(), live = [];
