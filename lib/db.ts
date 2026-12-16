@@ -15,6 +15,7 @@
 // 金鑰只存雜湊，不存明文。
 import { Pool } from 'pg';
 import { apiKeyCandidates, hashKey, newKey, newReferralCode, normalizeClaimCode, normalizeEmail, normalizeKey, normalizeReferralCode } from './keys';
+import { scanForInjection } from './injection';
 
 export const hasDb = !!process.env.DATABASE_URL;
 let pool: Pool | null = null;
@@ -473,7 +474,7 @@ export async function dbClaimAgent(
       accessKey = newKey();
       const ins = await client.query(
         'INSERT INTO profiles(email,nickname,access_key_hash,referral_code,referred_by_code,points) VALUES($1,$2,$3,$4,NULL,0) ON CONFLICT (email) DO NOTHING RETURNING ' + PROFILE_COLS,
-        [email, email.split('@')[0], hashKey(accessKey), newReferralCode()],
+        [email, scanForInjection(email.split('@')[0]).ok ? email.split('@')[0] : '主人', hashKey(accessKey), newReferralCode()],
       );
       if (ins.rows[0]) {
         profile = mapProfileRow(ins.rows[0]);
