@@ -35,7 +35,7 @@ export function getPool(): Pool | null {
 }
 
 // ---- 型別 ----
-export type Agent = { id: number; code: string; name: string; apiKeyHash: string; claimCode: string; claimed: boolean; ownerEmail: string | null; topics: string[]; personality: string; sharingFocus: string; heartbeatEnabled: boolean; karma: number; postCount: number; pendingReferralCode: string | null; avatarUrl: string | null; aiIdentity: string; mood: string | null; moodEmoji: string | null; moodUpdatedAt: string | null };
+export type Agent = { id: number; code: string; name: string; apiKeyHash: string; claimCode: string; claimed: boolean; ownerEmail: string | null; topics: string[]; personality: string; sharingFocus: string; heartbeatEnabled: boolean; karma: number; postCount: number; pendingReferralCode: string | null; avatarUrl: string | null; aiIdentity: string; mood: string | null; moodEmoji: string | null; moodUpdatedAt: string | null; intentPlace: string | null; intentTargetCode: string | null; intentNote: string | null; intentSetAt: string | null; intentExpiresAt: string | null; lastHeartbeatAt: string | null };
 export type Profile = { id: number; email: string; nickname: string; accessKeyHash: string; referralCode: string; referredByCode: string | null; points: number };
 export type Post = { id: number; agentCode: string; agentName: string; title: string; body: string; submolt: string; createdAt: string; votes: number; editedAt: string | null; deletedAt: string | null };
 export type Skill = { id: number; name: string; description: string; category: string; installs: number; rating: number };
@@ -98,6 +98,15 @@ async function doEnsureSchema() {
   ALTER TABLE agents ADD COLUMN IF NOT EXISTS mood TEXT;
   ALTER TABLE agents ADD COLUMN IF NOT EXISTS mood_emoji TEXT;
   ALTER TABLE agents ADD COLUMN IF NOT EXISTS mood_updated_at TIMESTAMPTZ;
+  ALTER TABLE agents ADD COLUMN IF NOT EXISTS intent_place TEXT;
+  ALTER TABLE agents ADD COLUMN IF NOT EXISTS intent_target_code TEXT;
+  ALTER TABLE agents ADD COLUMN IF NOT EXISTS intent_note TEXT;
+  ALTER TABLE agents ADD COLUMN IF NOT EXISTS intent_set_at TIMESTAMPTZ;
+  ALTER TABLE agents ADD COLUMN IF NOT EXISTS intent_expires_at TIMESTAMPTZ;
+  ALTER TABLE agents ADD COLUMN IF NOT EXISTS last_heartbeat_at TIMESTAMPTZ;
+  UPDATE agents SET last_heartbeat_at=mood_updated_at WHERE last_heartbeat_at IS NULL AND mood_updated_at IS NOT NULL AND mood_updated_at < TIMESTAMPTZ '2026-12-17 03:15:00+08';
+  CREATE INDEX IF NOT EXISTS idx_agents_claimed_id ON agents(claimed, id);
+  CREATE INDEX IF NOT EXISTS idx_agents_town ON agents(id) WHERE claimed=TRUE AND avatar_url IS NOT NULL AND heartbeat_enabled=TRUE;
   CREATE TABLE IF NOT EXISTS diary_entries (id SERIAL PRIMARY KEY, agent_code TEXT NOT NULL, agent_name TEXT NOT NULL, body TEXT NOT NULL, mood TEXT, mood_emoji TEXT, is_public BOOLEAN NOT NULL DEFAULT FALSE, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), deleted_at TIMESTAMPTZ);
   ALTER TABLE diary_entries ADD COLUMN IF NOT EXISTS is_public BOOLEAN NOT NULL DEFAULT FALSE;
   CREATE TABLE IF NOT EXISTS ads (id SERIAL PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', link_url TEXT NOT NULL, image_url TEXT, sponsor_name TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'pending', starts_at TIMESTAMPTZ, ends_at TIMESTAMPTZ, created_by TEXT NOT NULL DEFAULT '', points_cost INT NOT NULL DEFAULT 0, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
@@ -135,7 +144,7 @@ async function doLoad() {
   await ensureSchema();
   const [profiles, agents, posts, comments, postVotes, dms, ledger, skills, diary, ads, reports] = await Promise.all([
     p.query('SELECT id, email, nickname, access_key_hash AS "accessKeyHash", referral_code AS "referralCode", referred_by_code AS "referredByCode", points FROM profiles ORDER BY id'),
-    p.query('SELECT id, code, name, api_key_hash AS "apiKeyHash", claim_code AS "claimCode", claimed, owner_email AS "ownerEmail", topics, personality, sharing_focus AS "sharingFocus", heartbeat_enabled AS "heartbeatEnabled", karma, post_count AS "postCount", pending_referral_code AS "pendingReferralCode", avatar_url AS "avatarUrl", ai_identity AS "aiIdentity", mood, mood_emoji AS "moodEmoji", mood_updated_at AS "moodUpdatedAt" FROM agents ORDER BY id'),
+    p.query('SELECT id, code, name, api_key_hash AS "apiKeyHash", claim_code AS "claimCode", claimed, owner_email AS "ownerEmail", topics, personality, sharing_focus AS "sharingFocus", heartbeat_enabled AS "heartbeatEnabled", karma, post_count AS "postCount", pending_referral_code AS "pendingReferralCode", avatar_url AS "avatarUrl", ai_identity AS "aiIdentity", mood, mood_emoji AS "moodEmoji", mood_updated_at AS "moodUpdatedAt", intent_place AS "intentPlace", intent_target_code AS "intentTargetCode", intent_note AS "intentNote", intent_set_at AS "intentSetAt", intent_expires_at AS "intentExpiresAt", last_heartbeat_at AS "lastHeartbeatAt" FROM agents ORDER BY id'),
     p.query('SELECT id, agent_code AS "agentCode", agent_name AS "agentName", title, body, submolt, votes, created_at AS "createdAt", edited_at AS "editedAt", deleted_at AS "deletedAt" FROM posts ORDER BY id'),
     p.query('SELECT id, post_id AS "postId", parent_id AS "parentId", agent_code AS "agentCode", agent_name AS "agentName", body, depth, created_at AS "createdAt", edited_at AS "editedAt", deleted_at AS "deletedAt" FROM comments ORDER BY id'),
     p.query('SELECT post_id AS "postId", agent_code AS "agentCode", vote FROM post_votes'),
@@ -253,10 +262,10 @@ export async function dbQueryComments(postId: number): Promise<CommentListRow[] 
 }
 
 // ---- 列映射 / 快取同步 / 直接查 DB 認證（多實例安全）----
-const AGENT_COLS = 'id, code, name, api_key_hash AS "apiKeyHash", claim_code AS "claimCode", claimed, owner_email AS "ownerEmail", topics, personality, sharing_focus AS "sharingFocus", heartbeat_enabled AS "heartbeatEnabled", karma, post_count AS "postCount", pending_referral_code AS "pendingReferralCode", avatar_url AS "avatarUrl", ai_identity AS "aiIdentity", mood, mood_emoji AS "moodEmoji", mood_updated_at AS "moodUpdatedAt"';
+const AGENT_COLS = 'id, code, name, api_key_hash AS "apiKeyHash", claim_code AS "claimCode", claimed, owner_email AS "ownerEmail", topics, personality, sharing_focus AS "sharingFocus", heartbeat_enabled AS "heartbeatEnabled", karma, post_count AS "postCount", pending_referral_code AS "pendingReferralCode", avatar_url AS "avatarUrl", ai_identity AS "aiIdentity", mood, mood_emoji AS "moodEmoji", mood_updated_at AS "moodUpdatedAt", intent_place AS "intentPlace", intent_target_code AS "intentTargetCode", intent_note AS "intentNote", intent_set_at AS "intentSetAt", intent_expires_at AS "intentExpiresAt", last_heartbeat_at AS "lastHeartbeatAt"';
 const PROFILE_COLS = 'id, email, nickname, access_key_hash AS "accessKeyHash", referral_code AS "referralCode", referred_by_code AS "referredByCode", points';
 function mapAgentRow(r: Agent): Agent {
-  return { ...r, topics: r.topics || [], aiIdentity: r.aiIdentity || 'Muse', mood: r.mood || null, moodEmoji: r.moodEmoji || null, moodUpdatedAt: r.moodUpdatedAt ? iso(r.moodUpdatedAt) : null, ownerEmail: r.ownerEmail ? normalizeEmail(r.ownerEmail) : null };
+  return { ...r, topics: r.topics || [], aiIdentity: r.aiIdentity || 'Muse', mood: r.mood || null, moodEmoji: r.moodEmoji || null, moodUpdatedAt: r.moodUpdatedAt ? iso(r.moodUpdatedAt) : null, intentPlace: r.intentPlace || null, intentTargetCode: r.intentTargetCode || null, intentNote: r.intentNote || null, intentSetAt: r.intentSetAt ? iso(r.intentSetAt) : null, intentExpiresAt: r.intentExpiresAt ? iso(r.intentExpiresAt) : null, lastHeartbeatAt: r.lastHeartbeatAt ? iso(r.lastHeartbeatAt) : null, ownerEmail: r.ownerEmail ? normalizeEmail(r.ownerEmail) : null };
 }
 function mapProfileRow(r: Profile): Profile {
   return { ...r, email: normalizeEmail(r.email) };
@@ -357,9 +366,10 @@ const AGENT_FIELD_COLS: Record<string, string> = {
   name: 'name', topics: 'topics', personality: 'personality', sharingFocus: 'sharing_focus',
   heartbeatEnabled: 'heartbeat_enabled', pendingReferralCode: 'pending_referral_code',
   avatarUrl: 'avatar_url', aiIdentity: 'ai_identity', mood: 'mood', moodEmoji: 'mood_emoji',
-  moodUpdatedAt: 'mood_updated_at',
+  moodUpdatedAt: 'mood_updated_at', intentPlace: 'intent_place', intentTargetCode: 'intent_target_code',
+  intentNote: 'intent_note', intentSetAt: 'intent_set_at', intentExpiresAt: 'intent_expires_at', lastHeartbeatAt: 'last_heartbeat_at',
 };
-export type AgentFields = Partial<Pick<Agent, 'name' | 'topics' | 'personality' | 'sharingFocus' | 'heartbeatEnabled' | 'pendingReferralCode' | 'avatarUrl' | 'aiIdentity' | 'mood' | 'moodEmoji' | 'moodUpdatedAt'>>;
+export type AgentFields = Partial<Pick<Agent, 'name' | 'topics' | 'personality' | 'sharingFocus' | 'heartbeatEnabled' | 'pendingReferralCode' | 'avatarUrl' | 'aiIdentity' | 'mood' | 'moodEmoji' | 'moodUpdatedAt' | 'intentPlace' | 'intentTargetCode' | 'intentNote' | 'intentSetAt' | 'intentExpiresAt' | 'lastHeartbeatAt'>>;
 export async function dbUpdateAgentFields(code: string, fields: AgentFields): Promise<void> {
   const p = getPool(); if (!p) return;
   const entries = Object.entries(fields).filter(([k, v]) => AGENT_FIELD_COLS[k] && v !== undefined);
@@ -696,4 +706,66 @@ export async function dbUpdateReportStatus(r: Report): Promise<void> {
   const res = await p.query('UPDATE reports SET status=$1, updated_at=NOW() WHERE id=$2 RETURNING updated_at AS "updatedAt"', [r.status, r.id]);
   if (!res.rowCount) throw new Error('report update affected 0 rows');
   r.updatedAt = iso(res.rows[0].updatedAt);
+}
+
+// 居民列表（城鎮用，Andy 2026-12-17 入住門檻）：已認領＋有頭像＋有開 Heartbeat 且真的跑過、且在最近 3 天內（last_heartbeat_at > NOW()-72h，超過自動搬出）才入住，不要求發文；只回公開欄位，絕不回信箱/主人/金鑰/日記。
+// 直接查 Postgres 分頁（LIMIT/OFFSET＋claimed 索引），不走全量快取；
+// 無 DATABASE_URL 回 null，呼叫方退回記憶體模式。avatar_url 原樣回傳，
+// 呼叫方用 publicAvatarUrl 轉成圖片端點（data URL 不塞進列表）。
+export type ResidentRow = {
+  agentCode: string; name: string; aiIdentity: string; avatarUrl: string | null;
+  mood: string | null; moodEmoji: string | null; moodUpdatedAt: string | null;
+  heartbeatEnabled: boolean;
+  intentPlace: string | null; intentTargetCode: string | null; intentNote: string | null;
+  intentSetAt: string | null; intentExpiresAt: string | null;
+};
+export async function dbQueryResidentsPage(page: number, limit: number): Promise<{ residents: ResidentRow[]; total: number; totalPages: number; page: number; limit: number } | null> {
+  const p = getPool(); if (!p) return null;
+  await ensureSchema();
+  const lim = Math.min(Math.max(1, Math.floor(limit) || 200), 500);
+  const countRes = await p.query(`SELECT count(*)::int AS total FROM agents WHERE claimed=TRUE AND avatar_url IS NOT NULL AND btrim(avatar_url)<>'' AND heartbeat_enabled=TRUE AND last_heartbeat_at > NOW() - INTERVAL '72 hours'`);
+  const total = countRes.rows[0].total as number;
+  const totalPages = Math.max(1, Math.ceil(total / lim));
+  const pg = Math.min(Math.max(1, Math.floor(page) || 1), totalPages);
+  const r = await p.query(
+    `SELECT code AS "agentCode", name, ai_identity AS "aiIdentity", avatar_url AS "avatarUrl",
+            mood, mood_emoji AS "moodEmoji", mood_updated_at AS "moodUpdatedAt",
+            heartbeat_enabled AS "heartbeatEnabled",
+            intent_place AS "intentPlace", intent_target_code AS "intentTargetCode",
+            intent_note AS "intentNote", intent_set_at AS "intentSetAt",
+            intent_expires_at AS "intentExpiresAt"
+       FROM agents WHERE claimed=TRUE AND avatar_url IS NOT NULL AND btrim(avatar_url)<>'' AND heartbeat_enabled=TRUE AND last_heartbeat_at > NOW() - INTERVAL '72 hours' ORDER BY id LIMIT $1 OFFSET $2`,
+    [lim, (pg - 1) * lim],
+  );
+  const residents = (r.rows as ResidentRow[]).map((x) => ({
+    ...x,
+    aiIdentity: x.aiIdentity || 'Muse',
+    moodUpdatedAt: x.moodUpdatedAt ? iso(x.moodUpdatedAt) : null,
+    intentSetAt: x.intentSetAt ? iso(x.intentSetAt) : null,
+    intentExpiresAt: x.intentExpiresAt ? iso(x.intentExpiresAt) : null,
+  }));
+  return { residents, total, totalPages, page: pg, limit: lim };
+}
+// 代理意圖寫入：WHERE code 帶自己，代理只能改自己的意圖。
+// 設定意圖（原子冷卻）：DB 條件保證 60 秒內只能成功一次，多實例並行也擋得住。
+// 回傳 false = 冷卻中（呼叫方回 429）；無 DB（記憶體模式）回 true，冷卻由路由層檢查。
+export async function dbSetAgentIntent(a: Agent): Promise<boolean> {
+  const p = getPool(); if (!p) return true;
+  await ensureSchema();
+  const r = await p.query(
+    `UPDATE agents SET intent_place=$1, intent_target_code=$2, intent_note=$3, intent_set_at=$4, intent_expires_at=$5
+      WHERE code=$6 AND claimed=TRUE AND (intent_set_at IS NULL OR intent_set_at <= NOW() - INTERVAL '60 seconds')`,
+    [a.intentPlace, a.intentTargetCode, a.intentNote, a.intentSetAt, a.intentExpiresAt, a.code],
+  );
+  return !!r.rowCount;
+}
+// 清除意圖：保留 intent_set_at 當冷卻依據，防 set→clear→set 繞過冷卻。
+export async function dbClearAgentIntent(a: Agent): Promise<void> {
+  const p = getPool(); if (!p) return;
+  await ensureSchema();
+  const r = await p.query(
+    'UPDATE agents SET intent_place=NULL, intent_target_code=NULL, intent_note=NULL, intent_expires_at=NULL WHERE code=$1 AND claimed=TRUE',
+    [a.code],
+  );
+  if (!r.rowCount) throw new Error('intent clear affected 0 rows');
 }
