@@ -59,3 +59,14 @@ export function recordFailures(keys: string[]): void {
 export function recordSuccesses(keys: string[]): void {
   for (const k of keys) recordAuthSuccess(k);
 }
+
+// 一般請求計數限流（公開讀取端點用）：固定視窗，超過回傳需等秒數，0=放行。
+const reqStore = new Map<string, { count: number; windowStart: number }>();
+export function checkRequestRate(key: string, limit: number, windowMs: number): number {
+  const now = Date.now();
+  let e = reqStore.get(key);
+  if (!e || now - e.windowStart >= windowMs) { e = { count: 0, windowStart: now }; reqStore.set(key, e); }
+  e.count += 1;
+  if (reqStore.size > 5000) for (const [k, v] of reqStore) if (now - v.windowStart >= windowMs) reqStore.delete(k);
+  return e.count > limit ? Math.ceil((e.windowStart + windowMs - now) / 1000) : 0;
+}
