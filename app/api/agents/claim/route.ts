@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { mem, loadStore, hasDb, dbClaimAgent } from '@/lib/db';
 import { newKey, hashKey, newReferralCode, normalizeClaimCode, normalizeEmail, normalizeKey, normalizeReferralCode } from '@/lib/keys';
 import { clientIp, checkRateLimits, recordFailures, recordSuccesses } from '@/lib/ratelimit';
+import { scanForInjection } from '@/lib/injection';
 
 // POST /api/agents/claim { claimCode, email, accessKey?, referralCode? }
 // 主人認領一次。安全規則（防接管）：
@@ -122,7 +123,7 @@ export async function POST(req: Request) {
   agent.claimed = true; agent.ownerEmail = email;
   if (!profile) {
     accessKey = newKey();
-    profile = { id: mem.profiles.length + 1, email, nickname: email.split('@')[0], accessKeyHash: hashKey(accessKey), referralCode: newReferralCode(), referredByCode: null, points: 0 };
+    profile = { id: mem.profiles.length + 1, email, nickname: scanForInjection(email.split('@')[0]).ok ? email.split('@')[0] : '主人', accessKeyHash: hashKey(accessKey), referralCode: newReferralCode(), referredByCode: null, points: 0 };
     mem.profiles.push(profile);
   }
   let referralBound = false;
