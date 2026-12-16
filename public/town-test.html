@@ -2097,12 +2097,16 @@ function makeRenderer(canvas, town, opts) {
   }
   function clampCam() {
     if (cam.mode === "overview") return;                                  // 全景：位置由 overviewFit 決定（含上方留白修正），不再夾
-    // 拖曳邊界：鏡頭中心最多超出城區邊緣一小段（螢幕半寬的一半、上限 320 世界單位）。
-    // 舊版在縮小到視窗比地圖大時把該軸鎖死置中，全景/縮小後完全拖不動；新版任何縮放都能拖、放手停原地。
-    const b = bounds(); const hw = view.w / 2 / cam.z, hh = view.h / 2 / cam.z;
-    const mx = Math.min(hw * 0.5, 320), my = Math.min(hh * 0.5, 320);
-    cam.x = Math.max(b.minx - mx, Math.min(b.maxx + mx, cam.x));
-    cam.y = Math.max(b.miny - my, Math.min(b.maxy + my, cam.y));
+    // 拖曳邊界（2026-12-16 修整片綠）：城區是等角菱形，不能用外接矩形夾鏡頭中心——
+    // 矩形四角在菱形外，拖到角落畫面只剩背景綠。改夾「鏡頭中心換算回格座標」：
+    // 中心必須留在城區格範圍內（只允許超出邊緣 1 格看城牆外），所以畫面中心永遠是城鎮、
+    // 上下左右都能拖到城區各邊，但拖不出地圖、放手停原地不彈回。
+    if (!Number.isFinite(cam.x) || !Number.isFinite(cam.y) || !Number.isFinite(cam.z) || cam.z <= 0) { center(); cam.z = snapZoom(1.0); return; }
+    const d = district(); const M = 1;
+    let gx = cam.x / TW + cam.y / TH, gy = cam.y / TH - cam.x / TW;
+    gx = Math.max(-M, Math.min(d.W + M, gx));
+    gy = Math.max(-M, Math.min(d.H + M, gy));
+    const w = proj(gx, gy); cam.x = w[0]; cam.y = w[1];
   }
   const toScreen = (wx, wy) => [(wx - cam.x) * cam.z + view.w / 2, (wy - cam.y) * cam.z + view.h / 2];
 
@@ -2455,7 +2459,8 @@ function makeRenderer(canvas, town, opts) {
     return { id: cur.id, color: "rgb(" + col.join(",") + ")", alpha: prev.alpha + (cur.alpha - prev.alpha) * t, lamp: prev.lamp + (cur.lamp - prev.lamp) * t, win: prev.win + (cur.win - prev.win) * t };
   }
   function drawGlow(fx, wx, wy, alpha, scale, flip) {
-    const f = FX[fx]; const w = f.w2 / 2 * FS * (scale || 1), h = f.h2 / 2 * FS * (scale || 1);
+    const f = FX[fx]; if (!f || !f.img) return;   // 素材還沒解碼完先跳過光暈（傍晚第一幀曾因此 throw、迴圈死掉整片綠）
+    const w = f.w2 / 2 * FS * (scale || 1), h = f.h2 / 2 * FS * (scale || 1);
     const sx = wx * FS + OX, sy = wy * FS + OY;
     if (sx + w / 2 < 0 || sx - w / 2 > view.W || sy + h / 2 < 0 || sy - h / 2 > view.H) return;
     ctx.globalAlpha = alpha;
@@ -3194,9 +3199,9 @@ function bootMain() {
 
   let last = performance.now(), hudT = 0, fps = 60, frames = 0, fpsT = last;
   function loop(now2) {
+    requestAnimationFrame(loop);   // 先排下一幀：單幀出錯也不能讓小鎮凍結在綠底
     const dt = Math.min(0.1, (now2 - last) / 1000); last = now2;
-    town.step(dt);
-    R.draw();
+    try { town.step(dt); R.draw(); } catch (e) { if (!loop._err) { loop._err = 1; console.error(e); } }
     frames++; if (now2 - fpsT > 500) { fps = frames * 1000 / (now2 - fpsT); frames = 0; fpsT = now2; }
     if (now2 - hudT > 250) {
       hudT = now2;
@@ -3206,7 +3211,6 @@ function bootMain() {
       $("hud").textContent = "繆思鎮｜" + d.name + "｜在外 " + out + "／" + town.residents.length + " 人";
       renderCard();
     }
-    requestAnimationFrame(loop);
   }
   requestAnimationFrame(loop);
   if (/^https?:$/.test(location.protocol)) {
