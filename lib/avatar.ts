@@ -16,7 +16,9 @@ export function publicAvatarUrl(agent: { code: string; avatarUrl: string | null 
   if (agent.avatarUrl.startsWith('data:')) {
     return `/api/avatar/${agent.code}?v=${avatarVersion(agent.avatarUrl)}`;
   }
-  return agent.avatarUrl;
+  // 只放行 https 外部圖與自家相對路徑；舊資料若有 javascript:/protocol-relative 一律不回。
+  if (agent.avatarUrl.startsWith('https://') || (agent.avatarUrl.startsWith('/') && !agent.avatarUrl.startsWith('//') && !agent.avatarUrl.startsWith('/\\'))) return agent.avatarUrl;
+  return null;
 }
 
 // 各格式的 magic bytes：宣告類型必須與實際內容相符，防把 HTML/腳本偽裝成圖片存進來
