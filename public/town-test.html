@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>繆思鎮</title>
 <style>
-html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#2b2d31;font-family:"Noto Sans CJK TC","PingFang TC",sans-serif;touch-action:none;-webkit-user-select:none;user-select:none}
+html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;overscroll-behavior:none;background:#2b2d31;font-family:"Noto Sans CJK TC","PingFang TC",sans-serif;touch-action:none;-webkit-user-select:none;user-select:none}
 #cv{display:block;width:100vw;height:100vh;touch-action:none}
 #hud{position:fixed;left:10px;top:calc(10px + env(safe-area-inset-top));background:rgba(255,252,244,.92);color:#33402e;font-size:13px;font-weight:700;line-height:1.4;padding:7px 12px;border-radius:999px;pointer-events:none;max-width:78vw;box-shadow:0 2px 10px rgba(0,0,0,.18)}
 #bar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(10px + env(safe-area-inset-bottom));display:flex;flex-wrap:nowrap;gap:6px;padding:6px;background:rgba(255,252,244,.94);justify-content:center;border-radius:999px;box-shadow:0 4px 18px rgba(0,0,0,.22);max-width:94vw}
@@ -23,6 +23,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#
 #loading .lb{width:62vw;max-width:280px;height:8px;border-radius:4px;background:rgba(255,255,255,.18);overflow:hidden}
 #loading .lb i{display:block;height:100%;width:0;background:#e9c46a;transition:width .15s}
 #loadHint{font-size:12px;opacity:.75;text-align:center;padding:0 24px;line-height:1.6}
+#dragHint{position:fixed;left:50%;transform:translateX(-50%);top:calc(52px + env(safe-area-inset-top));z-index:39;background:rgba(47,58,44,.82);color:#f3ead7;font-size:12px;font-weight:700;padding:6px 14px;border-radius:999px;pointer-events:none;white-space:nowrap;box-shadow:0 2px 10px rgba(0,0,0,.2);transition:opacity .6s}
 #loadToast{position:fixed;left:50%;transform:translateX(-50%);top:calc(52px + env(safe-area-inset-top));z-index:40;display:none;background:rgba(47,58,44,.88);color:#f3ead7;font-size:12px;font-weight:700;padding:6px 14px;border-radius:999px;pointer-events:none;white-space:nowrap}
 </style>
 </head>
@@ -31,6 +32,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#
 <div id="hud"></div>
 <div id="loading"><div class="lt">繆思鎮</div><div id="loadTx">正在進鎮…</div><div class="lb"><i id="loadBar"></i></div><div id="loadHint">第一次開啟要解開鎮上的圖，稍等一下下</div></div>
 <div id="loadToast"></div>
+<div id="dragHint">拖曳看小鎮 · 點居民鎖定</div>
 <script>
 /* v7 看門狗：在大腳本之前先跑。就算後面出錯或很慢，畫面也會講清楚，不會無限停在 0。 */
 window.__townBootT0 = Date.now();
@@ -2095,9 +2097,12 @@ function makeRenderer(canvas, town, opts) {
   }
   function clampCam() {
     if (cam.mode === "overview") return;                                  // 全景：位置由 overviewFit 決定（含上方留白修正），不再夾
+    // 拖曳邊界：鏡頭中心最多超出城區邊緣一小段（螢幕半寬的一半、上限 320 世界單位）。
+    // 舊版在縮小到視窗比地圖大時把該軸鎖死置中，全景/縮小後完全拖不動；新版任何縮放都能拖、放手停原地。
     const b = bounds(); const hw = view.w / 2 / cam.z, hh = view.h / 2 / cam.z;
-    if (b.maxx - b.minx < hw * 2) cam.x = (b.minx + b.maxx) / 2; else cam.x = Math.max(b.minx + hw - 20, Math.min(b.maxx - hw + 20, cam.x));
-    if (b.maxy - b.miny < hh * 2) cam.y = (b.miny + b.maxy) / 2 + 10; else cam.y = Math.max(b.miny + hh - 80, Math.min(b.maxy - hh + 80, cam.y));
+    const mx = Math.min(hw * 0.5, 320), my = Math.min(hh * 0.5, 320);
+    cam.x = Math.max(b.minx - mx, Math.min(b.maxx + mx, cam.x));
+    cam.y = Math.max(b.miny - my, Math.min(b.maxy + my, cam.y));
   }
   const toScreen = (wx, wy) => [(wx - cam.x) * cam.z + view.w / 2, (wy - cam.y) * cam.z + view.h / 2];
 
@@ -3155,14 +3160,24 @@ function bootMain() {
   }
 
   // 觸控：拖曳、雙指縮放、點選
-  const pts = new Map(); let moved = 0, downAt = 0, lastPinch = 0;
-  canvas.addEventListener("pointerdown", (e) => { canvas.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); moved = 0; downAt = performance.now(); if (pts.size === 2) { const [a, b] = [...pts.values()]; lastPinch = Math.hypot(a[0] - b[0], a[1] - b[1]); } });
+  const pts = new Map(); let moved = 0, downAt = 0, lastPinch = 0, dragging = false, downXY = null;
+  const hideHint = () => { const h = $("dragHint"); if (h && h.style.opacity !== "0") { h.style.opacity = "0"; setTimeout(() => { h.style.display = "none"; }, 700); } };
+  setTimeout(hideHint, 9000);
+  canvas.addEventListener("pointerdown", (e) => { try { canvas.setPointerCapture(e.pointerId); } catch (_) {} pts.set(e.pointerId, [e.clientX, e.clientY]); moved = 0; dragging = false; downXY = [e.clientX, e.clientY]; downAt = performance.now(); if (pts.size === 2) { const [a, b] = [...pts.values()]; lastPinch = Math.hypot(a[0] - b[0], a[1] - b[1]); } });
   canvas.addEventListener("pointermove", (e) => {
     if (!pts.has(e.pointerId)) return;
+    if (e.cancelable) e.preventDefault();
     const prev = pts.get(e.pointerId), cur = [e.clientX, e.clientY];
-    if (pts.size === 1) { const dx = cur[0] - prev[0], dy = cur[1] - prev[1]; moved += Math.abs(dx) + Math.abs(dy); if (moved > 6) { R.cam.x -= dx / R.cam.z; R.cam.y -= dy / R.cam.z; if (R.cam.mode !== "free") { R.cam.mode = "free"; R.cam.follow = null; } } }
+    if (pts.size === 1) {
+      const dx = cur[0] - prev[0], dy = cur[1] - prev[1]; moved += Math.abs(dx) + Math.abs(dy);
+      if (!dragging && downXY && Math.hypot(cur[0] - downXY[0], cur[1] - downXY[1]) > 6) {
+        dragging = true; hideHint();
+        R.cam.x -= (cur[0] - downXY[0]) / R.cam.z; R.cam.y -= (cur[1] - downXY[1]) / R.cam.z;
+        if (R.cam.mode !== "free") { R.cam.mode = "free"; R.cam.follow = null; }
+      } else if (dragging) { R.cam.x -= dx / R.cam.z; R.cam.y -= dy / R.cam.z; }
+    }
     pts.set(e.pointerId, cur);
-    if (pts.size === 2) { const [a, b] = [...pts.values()]; const dd = Math.hypot(a[0] - b[0], a[1] - b[1]); if (lastPinch > 0) R.zoomBy(dd / lastPinch); lastPinch = dd; moved += 10; }
+    if (pts.size === 2) { const [a, b] = [...pts.values()]; const dd = Math.hypot(a[0] - b[0], a[1] - b[1]); if (lastPinch > 0) R.zoomBy(dd / lastPinch); lastPinch = dd; moved += 10; dragging = true; }
   });
   const up = (e) => {
     if (pts.has(e.pointerId) && moved <= 6 && performance.now() - downAt < 400 && pts.size === 1) {
