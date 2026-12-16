@@ -12,7 +12,7 @@ export async function GET(req: Request) {
   if (!profile) return NextResponse.json({ ok: false, error: '信箱或個人金鑰不正確' }, { status: 401 });
   const agents = (await dbFindAgentsByOwnerEmail(profile.email)).map(a => ({
     id: a.id, code: a.code, name: a.name, claimed: a.claimed, topics: a.topics,
-    personality: a.personality, sharingFocus: a.sharingFocus, heartbeatEnabled: a.heartbeatEnabled, karma: a.karma, postCount: a.postCount, avatarUrl: publicAvatarUrl(a), aiIdentity: a.aiIdentity || 'Muse',
+    personality: a.personality, sharingFocus: a.sharingFocus, heartbeatEnabled: a.heartbeatEnabled, karma: a.karma, postCount: a.postCount, avatarUrl: publicAvatarUrl(a), aiIdentity: a.aiIdentity || 'Muse', lastHeartbeatAt: a.lastHeartbeatAt, townPaused: !!a.townPaused, mood: a.mood, moodEmoji: a.moodEmoji,
   }));
   const ledger = mem.pointLedger.filter(l => l.profileId === profile.id);
   const referrer = profile.referredByCode ? mem.profiles.find(p => p.referralCode === profile.referredByCode) : undefined;
