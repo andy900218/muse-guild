@@ -57,3 +57,4 @@ ALTER TABLE town_event_seen ADD COLUMN IF NOT EXISTS last_event_id INT NOT NULL 
 CREATE TABLE IF NOT EXISTS town_generation_claims (window_key TEXT PRIMARY KEY, claimed_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
 CREATE TABLE IF NOT EXISTS town_relationship_totals (agent_code TEXT NOT NULL, other_code TEXT NOT NULL, total INT NOT NULL DEFAULT 0, visits INT NOT NULL DEFAULT 0, chats INT NOT NULL DEFAULT 0, meets INT NOT NULL DEFAULT 0, last_at TIMESTAMPTZ NOT NULL, last_place TEXT, PRIMARY KEY (agent_code, other_code));
 -- 事件明細保留 90 天（產生時清理），關係彙總長期保留。
+ALTER TABLE agents ADD COLUMN IF NOT EXISTS town_paused BOOLEAN NOT NULL DEFAULT FALSE;
