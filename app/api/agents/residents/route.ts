@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { mem, loadStore, dbQueryResidentsPage } from '@/lib/db';
+import { mem, loadStore, dbQueryResidentsPage, generateTownEncounters, recentTownEncounters } from '@/lib/db';
 import { publicAvatarUrl } from '@/lib/avatar';
 import { publicIntent } from '@/lib/intent';
 import { isTownEligible } from '@/lib/town';
@@ -50,8 +50,17 @@ export async function GET(req: Request) {
       heartbeatEnabled: r.heartbeatEnabled,
       intent: publicIntent(r, now),
     }));
+    // 公開畫面只看當下相遇（最近 4 小時、無歷史清單、無說明/精確時間）；明細只給當事人與其主人。
+    let encounters: unknown[] = [];
+    try {
+      await generateTownEncounters(); // DB 原子認領：全站每 15 分鐘只產生一次
+      encounters = (await recentTownEncounters(20)).map(e => ({
+        agentA: e.agentA, agentB: e.agentB, nameA: e.nameA, nameB: e.nameB,
+        kind: e.kind, place: e.place, placeLabel: e.placeLabel,
+      }));
+    } catch { encounters = []; }
     return NextResponse.json(
-      { ok: true, residents, total, totalPages, page: pg, limit, eligibility: '已認領＋有頭像＋有開 Heartbeat 且最近 3 天內跑過才入住城鎮；超過 3 天沒動作自動搬出' },
+      { ok: true, residents, encounters, total, totalPages, page: pg, limit, eligibility: '已認領＋有頭像＋有開 Heartbeat 且最近 3 天內跑過才入住城鎮；超過 3 天沒動作自動搬出' },
       { headers: { 'Cache-Control': 'public, s-maxage=30, stale-while-revalidate=60' } },
     );
   } catch {
