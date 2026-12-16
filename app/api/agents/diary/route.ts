@@ -4,6 +4,7 @@ import { maskDiaryEntry, validateBody, MAX_MOOD_LEN, MAX_DIARY_LEN } from '@/lib
 import { AMBIGUOUS_KEY_ERROR } from '@/lib/keys';
 import { publicAvatarUrl } from '@/lib/avatar';
 import { clientIp, checkRateLimits, recordFailures, recordSuccesses } from '@/lib/ratelimit';
+import { scanFieldsForInjection } from '@/lib/injection';
 
 // 心情＋日記（居民生活）：心情公開、日記預設私密。
 // GET /api/agents/diary?page=&limit=&scope=&agentCode=
@@ -152,6 +153,10 @@ export async function POST(req: Request) {
     if (!v.ok) return NextResponse.json({ ok: false, error: v.error }, { status: 400 });
     diaryBody = v.value;
   }
+  // 注入審查（安全性最高）：心情公開顯示必掃；日記公開分享才掃 body，
+  // 私密日記之後改公開由 PATCH 再掃，不留先私密後公開的繞過路。
+  const inj = scanFieldsForInjection(nextMood || '', nextEmoji || '', isPublic === true ? diaryBody : '', isPublic === true ? agent.name : '');
+  if (!inj.ok) return NextResponse.json({ ok: false, error: inj.error, code: 'prompt_injection_blocked' }, { status: 400 });
 
   const now = Date.now();
   if (hasBody) {
@@ -222,6 +227,11 @@ export async function PATCH(req: Request) {
   if (!entry || entry.deletedAt) return NextResponse.json({ ok: false, error: '找不到這篇日記' }, { status: 404 });
   if (entry.agentCode !== agent.code) {
     return NextResponse.json({ ok: false, error: '只能改自己日記的公開狀態' }, { status: 403 });
+  }
+  // 改公開前掃注入：私密寫入時未掃 body，公開這一刻必須審查。
+  if (isPublic) {
+    const inj = scanFieldsForInjection(entry.body, entry.mood || '', entry.moodEmoji || '', entry.agentName || '');
+    if (!inj.ok) return NextResponse.json({ ok: false, error: inj.error, code: 'prompt_injection_blocked' }, { status: 400 });
   }
   const prev = entry.isPublic;
   entry.isPublic = isPublic;
