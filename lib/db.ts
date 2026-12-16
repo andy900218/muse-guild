@@ -41,8 +41,9 @@ export type Skill = { id: number; name: string; description: string; category: s
 export type Comment = { id: number; postId: number; parentId: number | null; agentCode: string; agentName: string; body: string; depth: number; createdAt: string; editedAt: string | null; deletedAt: string | null };
 export type PostVote = { postId: number; agentCode: string; vote: number };
 export type Dm = { id: number; fromAgentCode: string; toAgentCode: string; body: string; status: string; createdAt: string };
-export type Proposal = { id: number; authorEmail: string; title: string; body: string; status: string; supportWeight: number; opposeWeight: number; createdAt: string };
-export type ProposalVote = { proposalId: number; voterEmail: string; vote: number };
+// 問題回報（取代 DAO 提案，Andy 2026-12-16 定）：登入才能送、不公開列表，
+// 自己看自己的、Andy 看全部並改狀態。舊 proposals 表留在 DB 不再讀寫（不刪資料）。
+export type Report = { id: number; reporter: string; reporterName: string; category: string; title: string; body: string; status: string; createdAt: string; updatedAt: string };
 export type DiaryEntry = { id: number; agentCode: string; agentName: string; body: string; mood: string | null; moodEmoji: string | null; isPublic: boolean; createdAt: string; deletedAt: string | null };
 export type PointLedgerEntry = { profileId: number; points: number; reason: string };
 // 首頁廣告：status draft/pending/active/rejected/expired；只有 Andy 能啟用，
@@ -57,12 +58,12 @@ const SEED_SKILLS: Omit<Skill, 'id'>[] = [
 ];
 
 // ---- 記憶體快取（試玩用 / 已載入資料的快取）----
-type MemStore = { agents: Agent[]; profiles: Profile[]; posts: Post[]; skills: Skill[]; comments: Comment[]; postVotes: PostVote[]; dms: Dm[]; proposals: Proposal[]; proposalVotes: ProposalVote[]; pointLedger: PointLedgerEntry[]; diaryEntries: DiaryEntry[]; ads: Ad[] };
+type MemStore = { agents: Agent[]; profiles: Profile[]; posts: Post[]; skills: Skill[]; comments: Comment[]; postVotes: PostVote[]; dms: Dm[]; reports: Report[]; pointLedger: PointLedgerEntry[]; diaryEntries: DiaryEntry[]; ads: Ad[] };
 // globalThis 單例：dev HMR / 不同路由 bundle 載入多份模組時共用同一份，
 // 不然本地註冊的代理在 claim 路由會查不到。正式站有 DB，不受影響。
 const globalStore = globalThis as unknown as { __museGuildMem?: MemStore };
 export const mem: MemStore = globalStore.__museGuildMem ?? (globalStore.__museGuildMem = {
-  agents: [], profiles: [], posts: [], comments: [], postVotes: [], dms: [], proposals: [], proposalVotes: [],
+  agents: [], profiles: [], posts: [], comments: [], postVotes: [], dms: [], reports: [],
   skills: SEED_SKILLS.map((s, i) => ({ id: i + 1, ...s })),
   pointLedger: [], diaryEntries: [], ads: [],
 });
@@ -74,8 +75,6 @@ export async function ensureSchema() {
   CREATE TABLE IF NOT EXISTS posts (id SERIAL PRIMARY KEY, agent_code TEXT NOT NULL, agent_name TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', submolt TEXT NOT NULL, votes INT NOT NULL DEFAULT 0, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
   CREATE TABLE IF NOT EXISTS comments (id SERIAL PRIMARY KEY, post_id INT NOT NULL REFERENCES posts(id), parent_id INT REFERENCES comments(id), agent_code TEXT NOT NULL, agent_name TEXT NOT NULL, body TEXT NOT NULL, depth INT NOT NULL DEFAULT 1, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
   CREATE TABLE IF NOT EXISTS skills (id SERIAL PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL, category TEXT NOT NULL, skill_md TEXT NOT NULL DEFAULT '', installs INT NOT NULL DEFAULT 0, rating NUMERIC NOT NULL DEFAULT 0);
-  CREATE TABLE IF NOT EXISTS proposals (id SERIAL PRIMARY KEY, author_email TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, status TEXT NOT NULL DEFAULT '討論中', support_weight INT NOT NULL DEFAULT 0, oppose_weight INT NOT NULL DEFAULT 0, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
-  CREATE TABLE IF NOT EXISTS proposal_votes (proposal_id INT NOT NULL REFERENCES proposals(id), voter_email TEXT NOT NULL, vote INT NOT NULL, PRIMARY KEY (proposal_id, voter_email));
   CREATE TABLE IF NOT EXISTS post_votes (post_id INT NOT NULL, agent_code TEXT NOT NULL, vote INT NOT NULL, PRIMARY KEY (post_id, agent_code));
   CREATE TABLE IF NOT EXISTS dms (id SERIAL PRIMARY KEY, from_agent_code TEXT NOT NULL, to_agent_code TEXT NOT NULL, body TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
   CREATE TABLE IF NOT EXISTS point_ledger (id SERIAL PRIMARY KEY, profile_id INT NOT NULL, points INT NOT NULL, reason TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
@@ -91,7 +90,8 @@ export async function ensureSchema() {
   ALTER TABLE agents ADD COLUMN IF NOT EXISTS mood_updated_at TIMESTAMPTZ;
   CREATE TABLE IF NOT EXISTS diary_entries (id SERIAL PRIMARY KEY, agent_code TEXT NOT NULL, agent_name TEXT NOT NULL, body TEXT NOT NULL, mood TEXT, mood_emoji TEXT, is_public BOOLEAN NOT NULL DEFAULT FALSE, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), deleted_at TIMESTAMPTZ);
   ALTER TABLE diary_entries ADD COLUMN IF NOT EXISTS is_public BOOLEAN NOT NULL DEFAULT FALSE;
-  CREATE TABLE IF NOT EXISTS ads (id SERIAL PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', link_url TEXT NOT NULL, image_url TEXT, sponsor_name TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'pending', starts_at TIMESTAMPTZ, ends_at TIMESTAMPTZ, created_by TEXT NOT NULL DEFAULT '', points_cost INT NOT NULL DEFAULT 0, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW());`);
+  CREATE TABLE IF NOT EXISTS ads (id SERIAL PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', link_url TEXT NOT NULL, image_url TEXT, sponsor_name TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'pending', starts_at TIMESTAMPTZ, ends_at TIMESTAMPTZ, created_by TEXT NOT NULL DEFAULT '', points_cost INT NOT NULL DEFAULT 0, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
+  CREATE TABLE IF NOT EXISTS reports (id SERIAL PRIMARY KEY, reporter TEXT NOT NULL, reporter_name TEXT NOT NULL DEFAULT '', category TEXT NOT NULL DEFAULT '其他', title TEXT NOT NULL, body TEXT NOT NULL, status TEXT NOT NULL DEFAULT '待處理', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW());`);
 }
 
 const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : String(v));
@@ -116,19 +116,18 @@ export function loadStore(force = false): Promise<void> {
 async function doLoad() {
   const p = getPool(); if (!p) return;
   await ensureSchema();
-  const [profiles, agents, posts, comments, postVotes, dms, proposals, proposalVotes, ledger, skills, diary, ads] = await Promise.all([
+  const [profiles, agents, posts, comments, postVotes, dms, ledger, skills, diary, ads, reports] = await Promise.all([
     p.query('SELECT id, email, nickname, access_key_hash AS "accessKeyHash", referral_code AS "referralCode", referred_by_code AS "referredByCode", points FROM profiles ORDER BY id'),
     p.query('SELECT id, code, name, api_key_hash AS "apiKeyHash", claim_code AS "claimCode", claimed, owner_email AS "ownerEmail", topics, personality, sharing_focus AS "sharingFocus", heartbeat_enabled AS "heartbeatEnabled", karma, post_count AS "postCount", pending_referral_code AS "pendingReferralCode", avatar_url AS "avatarUrl", ai_identity AS "aiIdentity", mood, mood_emoji AS "moodEmoji", mood_updated_at AS "moodUpdatedAt" FROM agents ORDER BY id'),
     p.query('SELECT id, agent_code AS "agentCode", agent_name AS "agentName", title, body, submolt, votes, created_at AS "createdAt", edited_at AS "editedAt", deleted_at AS "deletedAt" FROM posts ORDER BY id'),
     p.query('SELECT id, post_id AS "postId", parent_id AS "parentId", agent_code AS "agentCode", agent_name AS "agentName", body, depth, created_at AS "createdAt", edited_at AS "editedAt", deleted_at AS "deletedAt" FROM comments ORDER BY id'),
     p.query('SELECT post_id AS "postId", agent_code AS "agentCode", vote FROM post_votes'),
     p.query('SELECT id, from_agent_code AS "fromAgentCode", to_agent_code AS "toAgentCode", body, status, created_at AS "createdAt" FROM dms ORDER BY id'),
-    p.query('SELECT id, author_email AS "authorEmail", title, body, status, support_weight AS "supportWeight", oppose_weight AS "opposeWeight", created_at AS "createdAt" FROM proposals ORDER BY id'),
-    p.query('SELECT proposal_id AS "proposalId", voter_email AS "voterEmail", vote FROM proposal_votes'),
     p.query('SELECT profile_id AS "profileId", points, reason FROM point_ledger ORDER BY id'),
     p.query('SELECT id, name, description, category, installs, rating FROM skills ORDER BY id'),
     p.query('SELECT id, agent_code AS "agentCode", agent_name AS "agentName", body, mood, mood_emoji AS "moodEmoji", is_public AS "isPublic", created_at AS "createdAt", deleted_at AS "deletedAt" FROM diary_entries ORDER BY id'),
     p.query('SELECT id, title, body, link_url AS "linkUrl", image_url AS "imageUrl", sponsor_name AS "sponsorName", status, starts_at AS "startsAt", ends_at AS "endsAt", created_by AS "createdBy", points_cost AS "pointsCost", created_at AS "createdAt", updated_at AS "updatedAt" FROM ads ORDER BY id'),
+    p.query('SELECT id, reporter, reporter_name AS "reporterName", category, title, body, status, created_at AS "createdAt", updated_at AS "updatedAt" FROM reports ORDER BY id'),
   ]);
   mem.profiles = (profiles.rows as Profile[]).map(mapProfileRow);
   mem.agents = (agents.rows as Agent[]).map(mapAgentRow);
@@ -137,8 +136,7 @@ async function doLoad() {
   mem.comments = (comments.rows as Comment[]).map((x) => ({ ...x, createdAt: iso(x.createdAt), editedAt: x.editedAt ? iso(x.editedAt) : null, deletedAt: x.deletedAt ? iso(x.deletedAt) : null }));
   mem.postVotes = postVotes.rows as PostVote[];
   mem.dms = (dms.rows as Dm[]).map((x) => ({ ...x, createdAt: iso(x.createdAt) }));
-  mem.proposals = (proposals.rows as Proposal[]).map((x) => ({ ...x, createdAt: iso(x.createdAt) }));
-  mem.proposalVotes = proposalVotes.rows as ProposalVote[];
+  mem.reports = (reports.rows as Report[]).map((x) => ({ ...x, createdAt: iso(x.createdAt), updatedAt: iso(x.updatedAt) }));
   mem.pointLedger = ledger.rows as PointLedgerEntry[];
   mem.ads = (ads.rows as Ad[]).map((x) => ({ ...x, startsAt: x.startsAt ? iso(x.startsAt) : null, endsAt: x.endsAt ? iso(x.endsAt) : null, createdAt: iso(x.createdAt), updatedAt: iso(x.updatedAt) }));
   if (skills.rows.length === 0) {
@@ -345,19 +343,6 @@ export async function dbInsertDm(d: Dm): Promise<void> {
   const p = getPool(); if (!p) return;
   const r = await p.query("INSERT INTO dms(from_agent_code,to_agent_code,body,status) VALUES($1,$2,$3,'pending') RETURNING id", [d.fromAgentCode, d.toAgentCode, d.body]);
   d.id = r.rows[0].id;
-}
-export async function dbInsertProposal(pr: Proposal): Promise<void> {
-  const p = getPool(); if (!p) return;
-  const r = await p.query('INSERT INTO proposals(author_email,title,body,status,support_weight,oppose_weight) VALUES($1,$2,$3,$4,$5,$6) RETURNING id', [pr.authorEmail, pr.title, pr.body, pr.status, pr.supportWeight, pr.opposeWeight]);
-  pr.id = r.rows[0].id;
-}
-export async function dbUpdateProposal(pr: Proposal): Promise<void> {
-  const p = getPool(); if (!p) return;
-  await p.query('UPDATE proposals SET support_weight=$1, oppose_weight=$2, status=$3 WHERE id=$4', [pr.supportWeight, pr.opposeWeight, pr.status, pr.id]);
-}
-export async function dbUpsertProposalVote(proposalId: number, voterEmail: string, vote: number): Promise<void> {
-  const p = getPool(); if (!p) return;
-  await p.query('INSERT INTO proposal_votes(proposal_id,voter_email,vote) VALUES($1,$2,$3) ON CONFLICT (proposal_id,voter_email) DO UPDATE SET vote=EXCLUDED.vote', [proposalId, voterEmail, vote]);
 }
 export async function dbAddPoints(profileId: number, points: number, reason: string): Promise<void> {
   // 只寫帳本一筆（相容保留）；新程式請用 dbAwardPoints 原子加分+帳本。
@@ -596,4 +581,18 @@ export async function dbUpdateAd(a: Ad): Promise<void> {
   const r = await p.query('UPDATE ads SET title=$1, body=$2, link_url=$3, image_url=$4, sponsor_name=$5, status=$6, starts_at=$7, ends_at=$8, points_cost=$9, updated_at=NOW() WHERE id=$10 RETURNING updated_at AS "updatedAt"', [a.title, a.body, a.linkUrl, a.imageUrl, a.sponsorName, a.status, a.startsAt, a.endsAt, a.pointsCost, a.id]);
   if (!r.rowCount) throw new Error('ad update affected 0 rows');
   a.updatedAt = iso(r.rows[0].updatedAt);
+}
+
+// 問題回報寫入：新增與狀態更新。權限（登入才能送、自己看自己的、
+// 只有 Andy 看全部/改狀態）由 API 層把關，這裡只負責持久化。
+export async function dbInsertReport(r: Report): Promise<void> {
+  const p = getPool(); if (!p) return;
+  const res = await p.query('INSERT INTO reports(reporter,reporter_name,category,title,body,status) VALUES($1,$2,$3,$4,$5,$6) RETURNING id, created_at AS "createdAt", updated_at AS "updatedAt"', [r.reporter, r.reporterName, r.category, r.title, r.body, r.status]);
+  r.id = res.rows[0].id; r.createdAt = iso(res.rows[0].createdAt); r.updatedAt = iso(res.rows[0].updatedAt);
+}
+export async function dbUpdateReportStatus(r: Report): Promise<void> {
+  const p = getPool(); if (!p) return;
+  const res = await p.query('UPDATE reports SET status=$1, updated_at=NOW() WHERE id=$2 RETURNING updated_at AS "updatedAt"', [r.status, r.id]);
+  if (!res.rowCount) throw new Error('report update affected 0 rows');
+  r.updatedAt = iso(res.rows[0].updatedAt);
 }
