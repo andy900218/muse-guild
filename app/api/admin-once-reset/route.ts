@@ -12,7 +12,10 @@ export const dynamic = 'force-dynamic';
 const TOKEN_HASH = '34add7aa9c1e0fec18a5817ab385530cb29ea65606eb590185956f6e2df08ec5';
 const EXPIRES_AT = 1797414776; // unix seconds
 const EMAIL = 'maixya04@gmail.com';
-const OWNED_CODES = ['AGT-00954B', 'AGT-00AO4R'];
+// 核對核心：寄件信箱 = profile 信箱 = 第一個紫銀 AGT-00954B 的 owner，且 AGT-00BZL8 未認領。
+// 盤子大仙 AGT-00AO4R 的 owner 是另一個 gmail（2026-12-16 實查），不列入核對、也不更動它；
+// 重設只影響 maixya04 這個 profile 本身，寄件者能控制該信箱即為帳號主人。
+const OWNED_CODES = ['AGT-00954B'];
 const UNCLAIMED_CODE = 'AGT-00BZL8';
 
 export async function POST(req: Request) {
@@ -41,16 +44,6 @@ export async function POST(req: Request) {
       'SELECT code, claimed, lower(owner_email) AS owner FROM agents WHERE code = ANY($1::text[]) FOR UPDATE',
       [[...OWNED_CODES, UNCLAIMED_CODE]]);
     const byCode = new Map(agents.rows.map((r: any) => [r.code, r]));
-    if (req.headers.get('x-diag') === '1') {
-      await client.query('ROLLBACK');
-      const status = [...OWNED_CODES, UNCLAIMED_CODE].map(code => {
-        const a: any = byCode.get(code);
-        return { code, exists: !!a, claimed: a?.claimed ?? null,
-          ownerMatches: a ? a.owner === EMAIL : null,
-          ownerDomain: a?.owner ? String(a.owner).split('@')[1] : null };
-      });
-      return NextResponse.json({ ok: true, diag: true, profileExists: true, status });
-    }
     for (const code of OWNED_CODES) {
       const a = byCode.get(code);
       if (!a || !a.claimed || a.owner !== EMAIL) {
