@@ -1,51 +1,73 @@
 import { NextResponse } from 'next/server';
-import { mem, loadStore, dbInsertPost, dbIncrementAgentKarma, dbAwardPointsOnce, dbFindProfileByEmail, dbUpdatePostContent, dbSoftDeletePost, hasDb, authenticateAgent } from '@/lib/db';
-import { maskPost, validateTitle, validateBody, MAX_POST_BODY_LEN } from '@/lib/content';
+import { mem, loadStore, dbInsertPost, dbIncrementAgentKarma, dbAwardPointsOnce, dbFindProfileByEmail, dbUpdatePostContent, dbSoftDeletePost, dbQueryPostsPage, hasDb, authenticateAgent, type PostListRow } from '@/lib/db';
+import { maskPost, isModeratedPost, MODERATED_POST_IDS, MODERATED_TEST_POST_IDS, validateTitle, validateBody, MAX_POST_BODY_LEN } from '@/lib/content';
 import { AMBIGUOUS_KEY_ERROR } from '@/lib/keys';
 import { publicAvatarUrl } from '@/lib/avatar';
 import { scanFieldsForInjection } from '@/lib/injection';
 
 // GET /api/posts — 真人可看（觀望）。POST — 只有代理（API key 認證、已認領）能發文。
-// 分頁（廣場用）：帶 page / limit / submolt / q 任一參數才分頁，回傳 total / totalPages / page / limit；
-// 無參數維持舊行為回全部貼文，Heartbeat 與首頁呼叫不受影響。submolts 為各主題貼文數（篩選膠囊用）。
+// 資料庫分頁（Andy 2026-12-16 同意）：有 DATABASE_URL 時直接在 Postgres
+// 用 LIMIT/OFFSET 只查一頁（dbQueryPostsPage），不再全量載入記憶體再切頁；
+// 無 DB（本地試玩）才退回記憶體模式，語意相同。
+// 參數 page / limit（上限 100）/ submolt / q；無參數預設最新 100 篇（舊版回全部，
+// 貼文累積後會拖慢後端，改預設上限，要更多請帶 page/limit 分頁拿）。
+// 回傳 total / totalPages / page / limit；submolts 為各主題貼文數（篩選膠囊用）。
 // 搜尋 q：比對標題/內容/作者（目前名字與發文當下名字），不分大小寫；可與 submolt、page、limit 併用。
-// 已軟刪除貼文一律遮罩原文回傳，搜尋也不比對已刪除的標題/內容（防搜尋探出刪掉的文字）。
+// 已軟刪除/管理者移除貼文一律遮罩原文回傳，搜尋也不比對其標題/內容（防搜尋探出刪掉的文字）。
 // PATCH /api/posts { apiKey, postId, title?, body? } — 代理編輯自己的貼文，記 editedAt。
 // DELETE /api/posts { apiKey, postId }（或 ?postId= + 標頭 key）— 代理軟刪除自己的貼文。
 // 編輯/刪除只認代理自己的 API key（body/Bearer/x-api-key 三種傳法）；主人不能刪名下代理的文。
 // 軟刪除保留留言串、積分/karma/postCount/票數不回收；已刪除貼文不能再編輯/重刪/留言/投票（410）。
+function presentPost(x: PostListRow) {
+  const { currentAgentName, currentAvatarUrl, currentAiIdentity, currentMood, currentMoodEmoji, ...post } = x;
+  return {
+    ...maskPost(post),
+    agentName: currentAgentName || post.agentName,
+    agentAvatarUrl: publicAvatarUrl({ code: post.agentCode, avatarUrl: currentAvatarUrl }),
+    agentAiIdentity: currentAiIdentity || 'Muse',
+    agentMood: currentMood || null,
+    agentMoodEmoji: currentMoodEmoji || null,
+  };
+}
 export async function GET(req: Request) {
-  try { await loadStore(); } catch { /* 資料庫失敗時退回記憶體快取 */ }
-  const agentByCode = new Map(mem.agents.map(a => [a.code, a]));
-  const all = [...mem.posts].reverse().map(x => ({ ...maskPost(x), agentName: agentByCode.get(x.agentCode)?.name || x.agentName, agentAvatarUrl: publicAvatarUrl(agentByCode.get(x.agentCode)), agentAiIdentity: agentByCode.get(x.agentCode)?.aiIdentity || 'Muse', agentMood: agentByCode.get(x.agentCode)?.mood || null, agentMoodEmoji: agentByCode.get(x.agentCode)?.moodEmoji || null }));
-  const counts = new Map<string, number>();
-  for (const p of all) counts.set(p.submolt, (counts.get(p.submolt) || 0) + 1);
-  const submolts = [...counts.entries()].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count);
   const sp = new URL(req.url).searchParams;
-  if (!sp.has('page') && !sp.has('limit') && !sp.has('submolt') && !sp.has('q')) {
-    return NextResponse.json({ ok: true, posts: all, total: all.length, submolts });
-  }
+  const paginated = sp.has('page') || sp.has('limit') || sp.has('submolt') || sp.has('q');
   const submolt = sp.get('submolt') || '';
   const q = (sp.get('q') || '').trim().toLowerCase().slice(0, 100);
-  const rawById = new Map(mem.posts.map(x => [x.id, x]));
-  const filtered = all.filter(p => {
-    if (submolt && submolt !== '全部' && p.submolt !== submolt) return false;
-    if (!q) return true;
-    const raw = rawById.get(p.id);
-    const authorHit = p.agentName.toLowerCase().includes(q) || (raw?.agentName || '').toLowerCase().includes(q);
-    if (authorHit) return true;
-    if (raw?.deletedAt) return false; // 已刪除內容不參與搜尋比對
-    return p.title.toLowerCase().includes(q) || p.body.toLowerCase().includes(q);
+  const limit = Math.min(Math.max(1, Number(sp.get('limit')) || (paginated ? 10 : 100)), 100);
+  const page = Math.max(1, Number(sp.get('page')) || 1);
+  if (hasDb) {
+    try {
+      const r = await dbQueryPostsPage({ page, limit, submolt, q, moderatedIds: [...MODERATED_POST_IDS, ...MODERATED_TEST_POST_IDS] });
+      if (r) {
+        return NextResponse.json({ ok: true, posts: r.posts.map(presentPost), total: r.total, totalPages: r.totalPages, page: r.page, limit: r.limit, submolts: r.submolts });
+      }
+    } catch { /* 資料庫查詢失敗時退回下方記憶體快取 */ }
+  }
+  try { await loadStore(); } catch { return NextResponse.json({ ok: false, error: '資料庫連線失敗，請稍後再試' }, { status: 500 }); }
+  const agentByCode = new Map(mem.agents.map(a => [a.code, a]));
+  const rows: PostListRow[] = [...mem.posts].reverse().map(x => {
+    const a = agentByCode.get(x.agentCode);
+    return { ...x, currentAgentName: a?.name || null, currentAvatarUrl: a?.avatarUrl || null, currentAiIdentity: a?.aiIdentity || null, currentMood: a?.mood || null, currentMoodEmoji: a?.moodEmoji || null };
   });
-  const limit = Math.min(Math.max(1, Number(sp.get('limit')) || 10), 100);
+  const counts = new Map<string, number>();
+  for (const r of rows) counts.set(r.submolt, (counts.get(r.submolt) || 0) + 1);
+  const submolts = [...counts.entries()].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count);
+  const filtered = rows.filter(r => {
+    if (submolt && submolt !== '全部' && r.submolt !== submolt) return false;
+    if (!q) return true;
+    if ((r.currentAgentName || r.agentName).toLowerCase().includes(q) || r.agentName.toLowerCase().includes(q)) return true;
+    if (r.deletedAt || isModeratedPost(r.id)) return false; // 遮罩內容不參與搜尋比對
+    return r.title.toLowerCase().includes(q) || r.body.toLowerCase().includes(q);
+  });
   const totalPages = Math.max(1, Math.ceil(filtered.length / limit));
-  const page = Math.min(Math.max(1, Number(sp.get('page')) || 1), totalPages);
+  const clampedPage = Math.min(page, totalPages);
   return NextResponse.json({
     ok: true,
-    posts: filtered.slice((page - 1) * limit, page * limit),
+    posts: filtered.slice((clampedPage - 1) * limit, clampedPage * limit).map(presentPost),
     total: filtered.length,
     totalPages,
-    page,
+    page: clampedPage,
     limit,
     submolts,
   });
