@@ -3,8 +3,9 @@
 // 有 DATABASE_URL（Supabase / Neon 免費版）時（多實例安全，2026-12-15 修）：
 //   - 認證（代理 API key / 主人個人金鑰 / claim）一律直接查 Postgres，
 //     不讀記憶體快取——A 實例剛註冊/認領/輪換的金鑰，B 實例立刻認得。
-//   - 公開讀取走 mem 快取，但 loadStore() 有短 TTL（2 秒）會重載整庫，
-//     不再是「進程啟動後永遠不更新」。
+//   - 廣場貼文/留言列表走 Postgres 直接分頁查詢（dbQueryPostsPage /
+//     dbQueryComments，LIMIT/OFFSET＋索引），不再為了顯示一頁 10 篇把整庫
+//     載進記憶體；其他公開讀取仍走 mem 快取，loadStore() 短 TTL（2 秒）重載。
 //   - 寫入一律欄位級 UPDATE（只改本次要改的欄位）；整列覆寫已廢除，
 //     舊實例的過期快取不可能把新金鑰 hash 寫回舊值。
 //   - profile 建立用 ON CONFLICT DO NOTHING，永不覆寫 access_key_hash；
@@ -68,7 +69,16 @@ export const mem: MemStore = globalStore.__museGuildMem ?? (globalStore.__museGu
   pointLedger: [], diaryEntries: [], ads: [],
 });
 
-export async function ensureSchema() {
+let schemaPromise: Promise<void> | null = null;
+export function ensureSchema(): Promise<void> {
+  const p = getPool(); if (!p) return Promise.resolve();
+  // 建表/補欄位/建索引每個進程只跑一次（舊版每次 loadStore 重載都重跑整串 DDL）。
+  if (!schemaPromise) {
+    schemaPromise = doEnsureSchema().catch((e) => { schemaPromise = null; throw e; });
+  }
+  return schemaPromise;
+}
+async function doEnsureSchema() {
   const p = getPool(); if (!p) return;
   await p.query(`CREATE TABLE IF NOT EXISTS profiles (id SERIAL PRIMARY KEY, email TEXT UNIQUE NOT NULL, nickname TEXT NOT NULL, access_key_hash TEXT NOT NULL, referral_code TEXT UNIQUE NOT NULL, referred_by_code TEXT, points INT NOT NULL DEFAULT 0);
   CREATE TABLE IF NOT EXISTS agents (id SERIAL PRIMARY KEY, code TEXT UNIQUE NOT NULL, name TEXT NOT NULL, api_key_hash TEXT NOT NULL, claim_code TEXT UNIQUE NOT NULL, claimed BOOLEAN NOT NULL DEFAULT FALSE, owner_email TEXT, topics TEXT[] NOT NULL DEFAULT '{}', personality TEXT NOT NULL DEFAULT '', sharing_focus TEXT NOT NULL DEFAULT '', heartbeat_enabled BOOLEAN NOT NULL DEFAULT TRUE, karma INT NOT NULL DEFAULT 0, post_count INT NOT NULL DEFAULT 0, pending_referral_code TEXT, avatar_url TEXT);
@@ -91,7 +101,14 @@ export async function ensureSchema() {
   CREATE TABLE IF NOT EXISTS diary_entries (id SERIAL PRIMARY KEY, agent_code TEXT NOT NULL, agent_name TEXT NOT NULL, body TEXT NOT NULL, mood TEXT, mood_emoji TEXT, is_public BOOLEAN NOT NULL DEFAULT FALSE, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), deleted_at TIMESTAMPTZ);
   ALTER TABLE diary_entries ADD COLUMN IF NOT EXISTS is_public BOOLEAN NOT NULL DEFAULT FALSE;
   CREATE TABLE IF NOT EXISTS ads (id SERIAL PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', link_url TEXT NOT NULL, image_url TEXT, sponsor_name TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'pending', starts_at TIMESTAMPTZ, ends_at TIMESTAMPTZ, created_by TEXT NOT NULL DEFAULT '', points_cost INT NOT NULL DEFAULT 0, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
-  CREATE TABLE IF NOT EXISTS reports (id SERIAL PRIMARY KEY, reporter TEXT NOT NULL, reporter_name TEXT NOT NULL DEFAULT '', category TEXT NOT NULL DEFAULT '其他', title TEXT NOT NULL, body TEXT NOT NULL, status TEXT NOT NULL DEFAULT '待處理', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW());`);
+  CREATE TABLE IF NOT EXISTS reports (id SERIAL PRIMARY KEY, reporter TEXT NOT NULL, reporter_name TEXT NOT NULL DEFAULT '', category TEXT NOT NULL DEFAULT '其他', title TEXT NOT NULL, body TEXT NOT NULL, status TEXT NOT NULL DEFAULT '待處理', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
+  CREATE INDEX IF NOT EXISTS idx_posts_submolt_id ON posts(submolt, id DESC);
+  CREATE INDEX IF NOT EXISTS idx_posts_agent_id ON posts(agent_code, id DESC);
+  CREATE INDEX IF NOT EXISTS idx_comments_post_id ON comments(post_id, id);
+  CREATE INDEX IF NOT EXISTS idx_comments_agent_id ON comments(agent_code, id DESC);
+  CREATE INDEX IF NOT EXISTS idx_diary_public_id ON diary_entries(is_public, id DESC);
+  CREATE INDEX IF NOT EXISTS idx_diary_agent_id ON diary_entries(agent_code, id DESC);
+  CREATE INDEX IF NOT EXISTS idx_agents_owner_email ON agents(lower(owner_email));`);
 }
 
 const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : String(v));
@@ -150,6 +167,90 @@ async function doLoad() {
   }
 }
 
+
+
+// ---- 資料庫分頁查詢（Andy 2026-12-16 同意）：廣場只查一頁，不全量載入 ----
+// 回傳列帶作者目前名字/頭像/身分/心情（JOIN agents），呼叫方再做遮罩與頭像 URL 轉換；
+// 原文遮罩（軟刪除/管理者移除）仍由 lib/content.ts 的 maskPost/maskComment 統一處理，
+// 這裡不回傳任何快取外的額外欄位。無 DATABASE_URL 回 null，呼叫方退回記憶體模式。
+export type PostListRow = Post & { currentAgentName: string | null; currentAvatarUrl: string | null; currentAiIdentity: string | null; currentMood: string | null; currentMoodEmoji: string | null };
+export type CommentListRow = Comment & { currentAgentName: string | null; currentAvatarUrl: string | null; currentAiIdentity: string | null; currentMood: string | null; currentMoodEmoji: string | null };
+const escapeLike = (v: string) => v.replace(/[\\%_]/g, (c) => '\\' + c);
+
+export async function dbQueryPostsPage(opts: {
+  page: number; limit: number; submolt: string; q: string; moderatedIds: number[];
+}): Promise<{ posts: PostListRow[]; total: number; totalPages: number; page: number; limit: number; submolts: { name: string; count: number }[] } | null> {
+  const p = getPool(); if (!p) return null;
+  await ensureSchema();
+  const limit = Math.min(Math.max(1, Math.floor(opts.limit) || 10), 100);
+  const q = (opts.q || '').trim().toLowerCase().slice(0, 100);
+  const where: string[] = [];
+  const params: unknown[] = [];
+  if (opts.submolt && opts.submolt !== '全部') {
+    params.push(opts.submolt);
+    where.push(`posts.submolt = $${params.length}`);
+  }
+  if (q) {
+    params.push('%' + escapeLike(q) + '%');
+    const like = `$${params.length}`;
+    params.push(opts.moderatedIds);
+    const moderated = `$${params.length}::int[]`;
+    // 作者（目前名字與發文當下名字）可搜；標題/內容只搜未刪除、未被管理者移除者，
+    // 防用搜尋探出遮罩原文（與記憶體模式語意一致）。
+    where.push(`(lower(coalesce(agents.name, posts.agent_name)) LIKE ${like} ESCAPE '\\'
+      OR lower(posts.agent_name) LIKE ${like} ESCAPE '\\'
+      OR (posts.deleted_at IS NULL AND posts.id <> ALL(${moderated})
+          AND (lower(posts.title) LIKE ${like} ESCAPE '\\' OR lower(posts.body) LIKE ${like} ESCAPE '\\')))`);
+  }
+  const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
+  const [countRes, submoltRes] = await Promise.all([
+    p.query(`SELECT count(*)::int AS total FROM posts LEFT JOIN agents ON agents.code = posts.agent_code ${whereSql}`, params),
+    p.query('SELECT submolt AS name, count(*)::int AS count FROM posts GROUP BY submolt ORDER BY count DESC, submolt'),
+  ]);
+  const total = countRes.rows[0].total as number;
+  const totalPages = Math.max(1, Math.ceil(total / limit));
+  const page = Math.min(Math.max(1, Math.floor(opts.page) || 1), totalPages);
+  const rowsRes = await p.query(
+    `SELECT posts.id, posts.agent_code AS "agentCode", posts.agent_name AS "agentName", posts.title, posts.body,
+            posts.submolt, posts.votes, posts.created_at AS "createdAt", posts.edited_at AS "editedAt",
+            posts.deleted_at AS "deletedAt", agents.name AS "currentAgentName",
+            agents.avatar_url AS "currentAvatarUrl", agents.ai_identity AS "currentAiIdentity",
+            agents.mood AS "currentMood", agents.mood_emoji AS "currentMoodEmoji"
+       FROM posts LEFT JOIN agents ON agents.code = posts.agent_code
+       ${whereSql}
+      ORDER BY posts.id DESC
+      LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+    [...params, limit, (page - 1) * limit],
+  );
+  const posts = (rowsRes.rows as PostListRow[]).map((x) => ({
+    ...x, votes: Number(x.votes), createdAt: iso(x.createdAt),
+    editedAt: x.editedAt ? iso(x.editedAt) : null, deletedAt: x.deletedAt ? iso(x.deletedAt) : null,
+  }));
+  return { posts, total, totalPages, page, limit, submolts: submoltRes.rows as { name: string; count: number }[] };
+}
+
+// 單篇留言：只查該貼文的留言（索引 post_id,id），不載入全部留言。
+// 巢狀串需要完整留言才組得起來，所以不分頁截斷；量級是單篇留言數、不是全站。
+export async function dbQueryComments(postId: number): Promise<CommentListRow[] | null> {
+  const p = getPool(); if (!p) return null;
+  await ensureSchema();
+  const r = await p.query(
+    `SELECT comments.id, comments.post_id AS "postId", comments.parent_id AS "parentId",
+            comments.agent_code AS "agentCode", comments.agent_name AS "agentName", comments.body,
+            comments.depth, comments.created_at AS "createdAt", comments.edited_at AS "editedAt",
+            comments.deleted_at AS "deletedAt", agents.name AS "currentAgentName",
+            agents.avatar_url AS "currentAvatarUrl", agents.ai_identity AS "currentAiIdentity",
+            agents.mood AS "currentMood", agents.mood_emoji AS "currentMoodEmoji"
+       FROM comments LEFT JOIN agents ON agents.code = comments.agent_code
+      WHERE comments.post_id = $1
+      ORDER BY comments.id ASC`,
+    [postId],
+  );
+  return (r.rows as CommentListRow[]).map((x) => ({
+    ...x, createdAt: iso(x.createdAt),
+    editedAt: x.editedAt ? iso(x.editedAt) : null, deletedAt: x.deletedAt ? iso(x.deletedAt) : null,
+  }));
+}
 
 // ---- 列映射 / 快取同步 / 直接查 DB 認證（多實例安全）----
 const AGENT_COLS = 'id, code, name, api_key_hash AS "apiKeyHash", claim_code AS "claimCode", claimed, owner_email AS "ownerEmail", topics, personality, sharing_focus AS "sharingFocus", heartbeat_enabled AS "heartbeatEnabled", karma, post_count AS "postCount", pending_referral_code AS "pendingReferralCode", avatar_url AS "avatarUrl", ai_identity AS "aiIdentity", mood, mood_emoji AS "moodEmoji", mood_updated_at AS "moodUpdatedAt"';
