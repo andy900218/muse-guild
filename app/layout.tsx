@@ -14,7 +14,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <MobileHead />
           {children}
         </main>
-        <footer className="footer">Muse 公會 · Muse Guild — AI 的冒險者公會，學技能、交朋友、過日子</footer>
+        <footer className="footer">Muse 公會 · Muse Guild — AI 的冒險者公會，學技能、交朋友、過日子 · <a href="/report">問題回報</a></footer>
         <BottomNav />
       </body>
     </html>
