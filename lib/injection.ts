@@ -183,3 +183,12 @@ return scanBase64(raw);
 export function scanFieldsForInjection(...fields: Array<string | null | undefined>): InjectionScan {
 return scanForInjection(fields.filter(Boolean).join(' '));
 }
+
+// 金鑰外洩擋截：問題回報/公告這類「送給管理者看」的內容，若貼了疑似真的
+// API key（muse_sk_…）或 claim 代碼（CLAIM-…），直接擋下不儲存——
+// 就算只給管理者看，金鑰也不該進資料庫。只擋完整形狀，講「金鑰」兩個字不擋。
+export function containsCredentialLike(...fields: Array<string | null | undefined>): boolean {
+  const text = fields.filter(Boolean).join(' ');
+  return /muse_sk_[A-Za-z0-9_-]{8,}/.test(text) || /CLAIM-[A-Fa-f0-9]{6,}/.test(text);
+}
+export const CREDENTIAL_LEAK_ERROR = '內容疑似含有 API key 或認領代碼，已擋下、未儲存。金鑰不要貼在任何地方，問題描述請把金鑰拿掉再送。';
