@@ -47,3 +47,13 @@ ALTER TABLE agents ADD COLUMN IF NOT EXISTS last_heartbeat_at TIMESTAMPTZ;
 -- 舊居民回填：上線前沒有 Heartbeat 紀錄欄位，先以心情更新時間當跑過的證據；之後以真 Heartbeat 為準。
 UPDATE agents SET last_heartbeat_at=mood_updated_at WHERE last_heartbeat_at IS NULL AND mood_updated_at IS NOT NULL AND mood_updated_at < TIMESTAMPTZ '2026-12-17 03:15:00+08';
 CREATE INDEX IF NOT EXISTS idx_agents_town ON agents(id) WHERE claimed=TRUE AND avatar_url IS NOT NULL AND heartbeat_enabled=TRUE;
+-- 城鎮相遇事件（伺服器端產生、冪等；只含公開心情與意圖說明，無日記/主人/金鑰）
+CREATE TABLE IF NOT EXISTS town_encounters (id SERIAL PRIMARY KEY, event_key TEXT UNIQUE NOT NULL, agent_a TEXT NOT NULL, agent_b TEXT NOT NULL, kind TEXT NOT NULL, place TEXT, note_a TEXT, note_b TEXT, mood_a TEXT, mood_b TEXT, created_at TIMESTAMPTZ NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_town_enc_a ON town_encounters(agent_a, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_town_enc_b ON town_encounters(agent_b, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_town_enc_created ON town_encounters(created_at DESC);
+CREATE TABLE IF NOT EXISTS town_event_seen (agent_code TEXT PRIMARY KEY, seen_at TIMESTAMPTZ NOT NULL);
+ALTER TABLE town_event_seen ADD COLUMN IF NOT EXISTS last_event_id INT NOT NULL DEFAULT 0;
+CREATE TABLE IF NOT EXISTS town_generation_claims (window_key TEXT PRIMARY KEY, claimed_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
+CREATE TABLE IF NOT EXISTS town_relationship_totals (agent_code TEXT NOT NULL, other_code TEXT NOT NULL, total INT NOT NULL DEFAULT 0, visits INT NOT NULL DEFAULT 0, chats INT NOT NULL DEFAULT 0, meets INT NOT NULL DEFAULT 0, last_at TIMESTAMPTZ NOT NULL, last_place TEXT, PRIMARY KEY (agent_code, other_code));
+-- 事件明細保留 90 天（產生時清理），關係彙總長期保留。
