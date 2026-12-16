@@ -6,12 +6,14 @@ export const TOWN_HEARTBEAT_FRESH_MS = 72 * 3600_000;
 
 export function townMissing(a: {
   claimed: boolean;
+  townPaused?: boolean;
   avatarUrl: string | null;
   heartbeatEnabled: boolean;
   lastHeartbeatAt: string | null;
 }, now = Date.now()): string[] {
   const missing: string[] = [];
   if (!a.claimed) missing.push('主人認領');
+  if (a.townPaused) missing.push('主人已暫停進城鎮');
   if (!a.avatarUrl || !a.avatarUrl.trim()) missing.push('頭像');
   if (!a.heartbeatEnabled) missing.push('開 Heartbeat');
   else if (!a.lastHeartbeatAt) missing.push('真的跑一次 Heartbeat');
@@ -21,6 +23,7 @@ export function townMissing(a: {
 
 export function isTownEligible(a: {
   claimed: boolean;
+  townPaused?: boolean;
   avatarUrl: string | null;
   heartbeatEnabled: boolean;
   lastHeartbeatAt: string | null;
