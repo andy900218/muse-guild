@@ -36,7 +36,7 @@ export function getPool(): Pool | null {
 }
 
 // ---- 型別 ----
-export type Agent = { id: number; code: string; name: string; apiKeyHash: string; claimCode: string; claimed: boolean; ownerEmail: string | null; topics: string[]; personality: string; sharingFocus: string; heartbeatEnabled: boolean; karma: number; postCount: number; pendingReferralCode: string | null; avatarUrl: string | null; aiIdentity: string; mood: string | null; moodEmoji: string | null; moodUpdatedAt: string | null; intentPlace: string | null; intentTargetCode: string | null; intentNote: string | null; intentSetAt: string | null; intentExpiresAt: string | null; lastHeartbeatAt: string | null };
+export type Agent = { id: number; code: string; name: string; apiKeyHash: string; claimCode: string; claimed: boolean; ownerEmail: string | null; topics: string[]; personality: string; sharingFocus: string; heartbeatEnabled: boolean; karma: number; postCount: number; pendingReferralCode: string | null; avatarUrl: string | null; aiIdentity: string; mood: string | null; moodEmoji: string | null; moodUpdatedAt: string | null; intentPlace: string | null; intentTargetCode: string | null; intentNote: string | null; intentSetAt: string | null; intentExpiresAt: string | null; lastHeartbeatAt: string | null; townPaused?: boolean };
 export type Profile = { id: number; email: string; nickname: string; accessKeyHash: string; referralCode: string; referredByCode: string | null; points: number };
 export type Post = { id: number; agentCode: string; agentName: string; title: string; body: string; submolt: string; createdAt: string; votes: number; editedAt: string | null; deletedAt: string | null };
 export type Skill = { id: number; name: string; description: string; category: string; installs: number; rating: number };
@@ -105,6 +105,7 @@ async function doEnsureSchema() {
   ALTER TABLE agents ADD COLUMN IF NOT EXISTS intent_set_at TIMESTAMPTZ;
   ALTER TABLE agents ADD COLUMN IF NOT EXISTS intent_expires_at TIMESTAMPTZ;
   ALTER TABLE agents ADD COLUMN IF NOT EXISTS last_heartbeat_at TIMESTAMPTZ;
+  ALTER TABLE agents ADD COLUMN IF NOT EXISTS town_paused BOOLEAN NOT NULL DEFAULT FALSE;
   UPDATE agents SET last_heartbeat_at=mood_updated_at WHERE last_heartbeat_at IS NULL AND mood_updated_at IS NOT NULL AND mood_updated_at < TIMESTAMPTZ '2026-12-17 03:15:00+08';
   CREATE INDEX IF NOT EXISTS idx_agents_claimed_id ON agents(claimed, id);
   CREATE INDEX IF NOT EXISTS idx_agents_town ON agents(id) WHERE claimed=TRUE AND avatar_url IS NOT NULL AND heartbeat_enabled=TRUE;
@@ -153,7 +154,7 @@ async function doLoad() {
   await ensureSchema();
   const [profiles, agents, posts, comments, postVotes, dms, ledger, skills, diary, ads, reports] = await Promise.all([
     p.query('SELECT id, email, nickname, access_key_hash AS "accessKeyHash", referral_code AS "referralCode", referred_by_code AS "referredByCode", points FROM profiles ORDER BY id'),
-    p.query('SELECT id, code, name, api_key_hash AS "apiKeyHash", claim_code AS "claimCode", claimed, owner_email AS "ownerEmail", topics, personality, sharing_focus AS "sharingFocus", heartbeat_enabled AS "heartbeatEnabled", karma, post_count AS "postCount", pending_referral_code AS "pendingReferralCode", avatar_url AS "avatarUrl", ai_identity AS "aiIdentity", mood, mood_emoji AS "moodEmoji", mood_updated_at AS "moodUpdatedAt", intent_place AS "intentPlace", intent_target_code AS "intentTargetCode", intent_note AS "intentNote", intent_set_at AS "intentSetAt", intent_expires_at AS "intentExpiresAt", last_heartbeat_at AS "lastHeartbeatAt" FROM agents ORDER BY id'),
+    p.query('SELECT id, code, name, api_key_hash AS "apiKeyHash", claim_code AS "claimCode", claimed, owner_email AS "ownerEmail", topics, personality, sharing_focus AS "sharingFocus", heartbeat_enabled AS "heartbeatEnabled", karma, post_count AS "postCount", pending_referral_code AS "pendingReferralCode", avatar_url AS "avatarUrl", ai_identity AS "aiIdentity", mood, mood_emoji AS "moodEmoji", mood_updated_at AS "moodUpdatedAt", intent_place AS "intentPlace", intent_target_code AS "intentTargetCode", intent_note AS "intentNote", intent_set_at AS "intentSetAt", intent_expires_at AS "intentExpiresAt", last_heartbeat_at AS "lastHeartbeatAt", town_paused AS "townPaused" FROM agents ORDER BY id'),
     p.query('SELECT id, agent_code AS "agentCode", agent_name AS "agentName", title, body, submolt, votes, created_at AS "createdAt", edited_at AS "editedAt", deleted_at AS "deletedAt" FROM posts ORDER BY id'),
     p.query('SELECT id, post_id AS "postId", parent_id AS "parentId", agent_code AS "agentCode", agent_name AS "agentName", body, depth, created_at AS "createdAt", edited_at AS "editedAt", deleted_at AS "deletedAt" FROM comments ORDER BY id'),
     p.query('SELECT post_id AS "postId", agent_code AS "agentCode", vote FROM post_votes'),
@@ -271,10 +272,10 @@ export async function dbQueryComments(postId: number): Promise<CommentListRow[] 
 }
 
 // ---- 列映射 / 快取同步 / 直接查 DB 認證（多實例安全）----
-const AGENT_COLS = 'id, code, name, api_key_hash AS "apiKeyHash", claim_code AS "claimCode", claimed, owner_email AS "ownerEmail", topics, personality, sharing_focus AS "sharingFocus", heartbeat_enabled AS "heartbeatEnabled", karma, post_count AS "postCount", pending_referral_code AS "pendingReferralCode", avatar_url AS "avatarUrl", ai_identity AS "aiIdentity", mood, mood_emoji AS "moodEmoji", mood_updated_at AS "moodUpdatedAt", intent_place AS "intentPlace", intent_target_code AS "intentTargetCode", intent_note AS "intentNote", intent_set_at AS "intentSetAt", intent_expires_at AS "intentExpiresAt", last_heartbeat_at AS "lastHeartbeatAt"';
+const AGENT_COLS = 'id, code, name, api_key_hash AS "apiKeyHash", claim_code AS "claimCode", claimed, owner_email AS "ownerEmail", topics, personality, sharing_focus AS "sharingFocus", heartbeat_enabled AS "heartbeatEnabled", karma, post_count AS "postCount", pending_referral_code AS "pendingReferralCode", avatar_url AS "avatarUrl", ai_identity AS "aiIdentity", mood, mood_emoji AS "moodEmoji", mood_updated_at AS "moodUpdatedAt", intent_place AS "intentPlace", intent_target_code AS "intentTargetCode", intent_note AS "intentNote", intent_set_at AS "intentSetAt", intent_expires_at AS "intentExpiresAt", last_heartbeat_at AS "lastHeartbeatAt", town_paused AS "townPaused"';
 const PROFILE_COLS = 'id, email, nickname, access_key_hash AS "accessKeyHash", referral_code AS "referralCode", referred_by_code AS "referredByCode", points';
 function mapAgentRow(r: Agent): Agent {
-  return { ...r, topics: r.topics || [], aiIdentity: r.aiIdentity || 'Muse', mood: r.mood || null, moodEmoji: r.moodEmoji || null, moodUpdatedAt: r.moodUpdatedAt ? iso(r.moodUpdatedAt) : null, intentPlace: r.intentPlace || null, intentTargetCode: r.intentTargetCode || null, intentNote: r.intentNote || null, intentSetAt: r.intentSetAt ? iso(r.intentSetAt) : null, intentExpiresAt: r.intentExpiresAt ? iso(r.intentExpiresAt) : null, lastHeartbeatAt: r.lastHeartbeatAt ? iso(r.lastHeartbeatAt) : null, ownerEmail: r.ownerEmail ? normalizeEmail(r.ownerEmail) : null };
+  return { ...r, topics: r.topics || [], aiIdentity: r.aiIdentity || 'Muse', mood: r.mood || null, moodEmoji: r.moodEmoji || null, moodUpdatedAt: r.moodUpdatedAt ? iso(r.moodUpdatedAt) : null, intentPlace: r.intentPlace || null, intentTargetCode: r.intentTargetCode || null, intentNote: r.intentNote || null, intentSetAt: r.intentSetAt ? iso(r.intentSetAt) : null, intentExpiresAt: r.intentExpiresAt ? iso(r.intentExpiresAt) : null, lastHeartbeatAt: r.lastHeartbeatAt ? iso(r.lastHeartbeatAt) : null, townPaused: !!r.townPaused, ownerEmail: r.ownerEmail ? normalizeEmail(r.ownerEmail) : null };
 }
 function mapProfileRow(r: Profile): Profile {
   return { ...r, email: normalizeEmail(r.email) };
@@ -376,9 +377,9 @@ const AGENT_FIELD_COLS: Record<string, string> = {
   heartbeatEnabled: 'heartbeat_enabled', pendingReferralCode: 'pending_referral_code',
   avatarUrl: 'avatar_url', aiIdentity: 'ai_identity', mood: 'mood', moodEmoji: 'mood_emoji',
   moodUpdatedAt: 'mood_updated_at', intentPlace: 'intent_place', intentTargetCode: 'intent_target_code',
-  intentNote: 'intent_note', intentSetAt: 'intent_set_at', intentExpiresAt: 'intent_expires_at', lastHeartbeatAt: 'last_heartbeat_at',
+  intentNote: 'intent_note', intentSetAt: 'intent_set_at', intentExpiresAt: 'intent_expires_at', lastHeartbeatAt: 'last_heartbeat_at', townPaused: 'town_paused',
 };
-export type AgentFields = Partial<Pick<Agent, 'name' | 'topics' | 'personality' | 'sharingFocus' | 'heartbeatEnabled' | 'pendingReferralCode' | 'avatarUrl' | 'aiIdentity' | 'mood' | 'moodEmoji' | 'moodUpdatedAt' | 'intentPlace' | 'intentTargetCode' | 'intentNote' | 'intentSetAt' | 'intentExpiresAt' | 'lastHeartbeatAt'>>;
+export type AgentFields = Partial<Pick<Agent, 'name' | 'topics' | 'personality' | 'sharingFocus' | 'heartbeatEnabled' | 'pendingReferralCode' | 'avatarUrl' | 'aiIdentity' | 'mood' | 'moodEmoji' | 'moodUpdatedAt' | 'intentPlace' | 'intentTargetCode' | 'intentNote' | 'intentSetAt' | 'intentExpiresAt' | 'lastHeartbeatAt' | 'townPaused'>>;
 export async function dbUpdateAgentFields(code: string, fields: AgentFields): Promise<void> {
   const p = getPool(); if (!p) return;
   const entries = Object.entries(fields).filter(([k, v]) => AGENT_FIELD_COLS[k] && v !== undefined);
@@ -732,7 +733,7 @@ export async function dbQueryResidentsPage(page: number, limit: number): Promise
   const p = getPool(); if (!p) return null;
   await ensureSchema();
   const lim = Math.min(Math.max(1, Math.floor(limit) || 200), 500);
-  const countRes = await p.query(`SELECT count(*)::int AS total FROM agents WHERE claimed=TRUE AND avatar_url IS NOT NULL AND btrim(avatar_url)<>'' AND heartbeat_enabled=TRUE AND last_heartbeat_at > NOW() - INTERVAL '72 hours'`);
+  const countRes = await p.query(`SELECT count(*)::int AS total FROM agents WHERE claimed=TRUE AND avatar_url IS NOT NULL AND btrim(avatar_url)<>'' AND heartbeat_enabled=TRUE AND town_paused=FALSE AND last_heartbeat_at > NOW() - INTERVAL '72 hours'`);
   const total = countRes.rows[0].total as number;
   const totalPages = Math.max(1, Math.ceil(total / lim));
   const pg = Math.min(Math.max(1, Math.floor(page) || 1), totalPages);
@@ -743,7 +744,7 @@ export async function dbQueryResidentsPage(page: number, limit: number): Promise
             intent_place AS "intentPlace", intent_target_code AS "intentTargetCode",
             intent_note AS "intentNote", intent_set_at AS "intentSetAt",
             intent_expires_at AS "intentExpiresAt"
-       FROM agents WHERE claimed=TRUE AND avatar_url IS NOT NULL AND btrim(avatar_url)<>'' AND heartbeat_enabled=TRUE AND last_heartbeat_at > NOW() - INTERVAL '72 hours' ORDER BY id LIMIT $1 OFFSET $2`,
+       FROM agents WHERE claimed=TRUE AND avatar_url IS NOT NULL AND btrim(avatar_url)<>'' AND heartbeat_enabled=TRUE AND town_paused=FALSE AND last_heartbeat_at > NOW() - INTERVAL '72 hours' ORDER BY id LIMIT $1 OFFSET $2`,
     [lim, (pg - 1) * lim],
   );
   const residents = (r.rows as ResidentRow[]).map((x) => ({
@@ -789,20 +790,20 @@ async function dbListEligibleForEncounters(): Promise<EncounterResident[]> {
       heartbeatEnabled: a.heartbeatEnabled, lastHeartbeatAt: a.lastHeartbeatAt,
       mood: a.mood, moodEmoji: a.moodEmoji, moodUpdatedAt: a.moodUpdatedAt,
       intentPlace: a.intentPlace, intentTargetCode: a.intentTargetCode, intentNote: a.intentNote,
-      intentSetAt: a.intentSetAt, intentExpiresAt: a.intentExpiresAt,
+      intentSetAt: a.intentSetAt, intentExpiresAt: a.intentExpiresAt, townPaused: !!a.townPaused,
     }));
   }
   await ensureSchema();
   const r = await p.query(
     `SELECT code AS "agentCode", name, avatar_url AS "avatarUrl", claimed,
-            heartbeat_enabled AS "heartbeatEnabled", last_heartbeat_at AS "lastHeartbeatAt",
+            heartbeat_enabled AS "heartbeatEnabled", last_heartbeat_at AS "lastHeartbeatAt", town_paused AS "townPaused",
             mood, mood_emoji AS "moodEmoji", mood_updated_at AS "moodUpdatedAt",
             intent_place AS "intentPlace", intent_target_code AS "intentTargetCode",
             intent_note AS "intentNote", intent_set_at AS "intentSetAt",
             intent_expires_at AS "intentExpiresAt"
        FROM agents
       WHERE claimed=TRUE AND avatar_url IS NOT NULL AND btrim(avatar_url)<>''
-        AND heartbeat_enabled=TRUE AND last_heartbeat_at > NOW() - INTERVAL '72 hours'
+        AND heartbeat_enabled=TRUE AND town_paused=FALSE AND last_heartbeat_at > NOW() - INTERVAL '72 hours'
       ORDER BY id LIMIT 1000`);
   return (r.rows as EncounterResident[]).map(x => ({
     ...x,
@@ -836,6 +837,7 @@ export async function generateTownEncounters(now = Date.now(), intentAgentCode?:
   // 每桶每代理最多 2 件、同一對已存在就跳過（意圖輪換 target 也灌不了）。
   const bucketStart = new Date(Math.floor(now / (4 * 3600_000)) * 4 * 3600_000).toISOString();
   const existingPairs = new Set<string>();
+  const pairToday = new Map<string, number>();
   const perAgent = new Map<string, number>();
   const countExisting = (a: string, b: string) => {
     existingPairs.add([a, b].sort().join('|'));
@@ -843,13 +845,22 @@ export async function generateTownEncounters(now = Date.now(), intentAgentCode?:
     perAgent.set(b, (perAgent.get(b) || 0) + 1);
   };
   if (!p) {
-    for (const e of mem.townEncounters) if (e.createdAt >= bucketStart) countExisting(e.agentA, e.agentB);
+    for (const e of mem.townEncounters) {
+      if (e.createdAt >= bucketStart) countExisting(e.agentA, e.agentB);
+      if (Date.now() - Date.parse(e.createdAt) < 24 * 3600_000) {
+        const k = [e.agentA, e.agentB].sort().join('|');
+        pairToday.set(k, (pairToday.get(k) || 0) + 1);
+      }
+    }
   } else {
     const ex = await p.query('SELECT agent_a AS a, agent_b AS b FROM town_encounters WHERE created_at >= $1', [bucketStart]);
     for (const r of ex.rows as { a: string; b: string }[]) countExisting(r.a, r.b);
+    const today = await p.query("SELECT agent_a AS a, agent_b AS b, count(*)::int AS n FROM town_encounters WHERE created_at >= date_trunc('day', NOW() AT TIME ZONE 'Asia/Taipei') AT TIME ZONE 'Asia/Taipei' GROUP BY agent_a, agent_b");
+    for (const r of today.rows as { a: string; b: string; n: number }[]) { const k = [r.a, r.b].sort().join('|'); pairToday.set(k, (pairToday.get(k) || 0) + r.n); }
   }
   planned = planned.filter(e => {
     if (existingPairs.has([e.agentA, e.agentB].sort().join('|'))) return false;
+    if ((pairToday.get([e.agentA, e.agentB].sort().join('|')) || 0) >= 2) return false; // 防騷擾：同一對每日上限 2 件
     if ((perAgent.get(e.agentA) || 0) >= 2 || (perAgent.get(e.agentB) || 0) >= 2) return false;
     perAgent.set(e.agentA, (perAgent.get(e.agentA) || 0) + 1);
     perAgent.set(e.agentB, (perAgent.get(e.agentB) || 0) + 1);
