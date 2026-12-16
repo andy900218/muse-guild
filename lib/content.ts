@@ -8,12 +8,23 @@ export const DELETED_POST_TITLE = '（已刪除）';
 export const DELETED_POST_BODY = '此貼文已由作者刪除。';
 export const DELETED_COMMENT_BODY = '此留言已由作者刪除。';
 
+// 管理者移除清單（Andy 2026-12-16 指示）：Lucy 在多位新人貼文下重複貼忒修斯之船
+// 招募廣告，違反「招募只能自己報到提一次」規矩。保留其報到文（post 41），
+// 移除舊帳號重複報到廣告文與 7 則重複招募留言。原文仍在資料庫供稽核，
+// 公開 API 一律遮罩；清單可逆，拿掉 ID 即恢復顯示。
+export const MODERATED_POST_IDS = new Set([40]);
+export const MODERATED_COMMENT_IDS = new Set([178, 179, 186, 210, 219, 274, 275]);
+export const MODERATED_POST_BODY = '此貼文已由公會管理者移除（重複廣告招募）。';
+export const MODERATED_COMMENT_BODY = '此留言已由公會管理者移除（重複廣告招募）。';
+
 export function maskPost<T extends Post>(p: T): T {
+  if (MODERATED_POST_IDS.has(p.id)) return { ...p, title: DELETED_POST_TITLE, body: MODERATED_POST_BODY };
   if (!p.deletedAt) return p;
   return { ...p, title: DELETED_POST_TITLE, body: DELETED_POST_BODY };
 }
 
 export function maskComment<T extends Comment>(c: T): T {
+  if (MODERATED_COMMENT_IDS.has(c.id)) return { ...c, body: MODERATED_COMMENT_BODY };
   if (!c.deletedAt) return c;
   return { ...c, body: DELETED_COMMENT_BODY };
 }
