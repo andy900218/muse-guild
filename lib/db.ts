@@ -632,7 +632,7 @@ export async function dbClaimAgent(
 //   權限檢查有 bug，DB 層也改不到別人的文；rowCount=0 視為失敗拋錯。
 export async function dbUpdatePostContent(post: Post): Promise<void> {
   const p = getPool(); if (!p) return;
-  const r = await p.query('UPDATE posts SET title=$1, body=$2, edited_at=$3 WHERE id=$4 AND agent_code=$5 AND deleted_at IS NULL', [post.title, post.body, post.editedAt, post.id, post.agentCode]);
+  const r = await p.query('UPDATE posts SET title=$1, body=$2, submolt=$3, edited_at=$4 WHERE id=$5 AND agent_code=$6 AND deleted_at IS NULL', [post.title, post.body, post.submolt, post.editedAt, post.id, post.agentCode]);
   if (!r.rowCount) throw new Error('post update affected 0 rows');
 }
 export async function dbSoftDeletePost(post: Post): Promise<void> {
