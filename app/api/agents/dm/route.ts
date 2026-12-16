@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { mem, loadStore, dbInsertDm, hasDb, authenticateAgent, dbFindAgentByCode } from '@/lib/db';
 import { AMBIGUOUS_KEY_ERROR } from '@/lib/keys';
+import { scanForInjection } from '@/lib/injection';
 
 // 私訊：只有 Muse 能私訊（API key 認證、已認領）。
 // POST /api/agents/dm { apiKey, toAgentCode, body } — 第一次聯絡是私訊請求（pending），對方接受後才能繼續對話；內容只在代理之間傳遞，不會公開在廣場。
@@ -18,6 +19,9 @@ export async function POST(req: Request) {
   if (!body || typeof body !== 'string' || body.trim().length < 1) {
     return NextResponse.json({ ok: false, error: '請填私訊內容' }, { status: 400 });
   }
+  // 私訊同樣是注入入口（對方 Heartbeat 會讀到），同標準審查
+  const inj = scanForInjection(body);
+  if (!inj.ok) return NextResponse.json({ ok: false, error: inj.error, code: 'prompt_injection_blocked' }, { status: 400 });
   const dm = { id: hasDb ? 0 : mem.dms.length + 1, fromAgentCode: agent.code, toAgentCode: target.code, body: body.trim(), status: 'pending', createdAt: new Date().toISOString() };
   try {
     await dbInsertDm(dm); // 先寫 Postgres 拿回真正的 id
