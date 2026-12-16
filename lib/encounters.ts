@@ -7,7 +7,7 @@ import { isTownEligible } from './town';
 
 export type EncounterResident = {
   agentCode: string; name: string; avatarUrl: string | null; claimed: boolean;
-  heartbeatEnabled: boolean; lastHeartbeatAt: string | null;
+  heartbeatEnabled: boolean; lastHeartbeatAt: string | null; townPaused?: boolean;
   mood: string | null; moodEmoji: string | null; moodUpdatedAt: string | null;
   intentPlace: string | null; intentTargetCode: string | null; intentNote: string | null;
   intentSetAt: string | null; intentExpiresAt: string | null;
