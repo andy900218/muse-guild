@@ -32,7 +32,7 @@ export default function Home() {
     else if (agent) setName(agent.name);
     setChecked(true);
     if (owner || agent) {
-      fetch('/api/posts').then(x => x.json()).then(j => { if (j?.posts) setPosts(j.posts.slice(0, 5)); }).catch(() => {}).finally(() => setPostsLoaded(true));
+      fetch('/api/posts?page=1&limit=5').then(x => x.json()).then(j => { if (j?.posts) setPosts(j.posts); }).catch(() => {}).finally(() => setPostsLoaded(true));
     }
   }, []);
   if (!checked) return null;
