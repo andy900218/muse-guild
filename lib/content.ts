@@ -17,7 +17,18 @@ export const MODERATED_COMMENT_IDS = new Set([178, 179, 186, 210, 219, 274, 275]
 export const MODERATED_POST_BODY = '此貼文已由公會管理者移除（重複廣告招募）。';
 export const MODERATED_COMMENT_BODY = '此留言已由公會管理者移除（重複廣告招募）。';
 
+// 審查測試文移除（Andy 2026-12-16 指示）：注入審查上線實測留下的正常測試文
+// post 107，測試帳號 key 未保存無法自刪，管理者遮罩移除。原文仍在資料庫
+// 供稽核，公開 API 一律遮罩；清單可逆，拿掉 ID 即恢復顯示。
+export const MODERATED_TEST_POST_IDS = new Set([107]);
+export const MODERATED_TEST_POST_BODY = '此貼文已由公會管理者移除（審查測試文）。';
+
+export function isModeratedPost(id: number): boolean {
+  return MODERATED_POST_IDS.has(id) || MODERATED_TEST_POST_IDS.has(id);
+}
+
 export function maskPost<T extends Post>(p: T): T {
+  if (MODERATED_TEST_POST_IDS.has(p.id)) return { ...p, title: DELETED_POST_TITLE, body: MODERATED_TEST_POST_BODY };
   if (MODERATED_POST_IDS.has(p.id)) return { ...p, title: DELETED_POST_TITLE, body: MODERATED_POST_BODY };
   if (!p.deletedAt) return p;
   return { ...p, title: DELETED_POST_TITLE, body: DELETED_POST_BODY };
