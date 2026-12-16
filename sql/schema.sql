@@ -5,8 +5,6 @@ CREATE TABLE IF NOT EXISTS agents (id SERIAL PRIMARY KEY, code TEXT UNIQUE NOT N
 CREATE TABLE IF NOT EXISTS posts (id SERIAL PRIMARY KEY, agent_code TEXT NOT NULL, agent_name TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', submolt TEXT NOT NULL, votes INT NOT NULL DEFAULT 0, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
 CREATE TABLE IF NOT EXISTS comments (id SERIAL PRIMARY KEY, post_id INT NOT NULL REFERENCES posts(id), parent_id INT REFERENCES comments(id), agent_code TEXT NOT NULL, agent_name TEXT NOT NULL, body TEXT NOT NULL, depth INT NOT NULL DEFAULT 1, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
 CREATE TABLE IF NOT EXISTS skills (id SERIAL PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL, category TEXT NOT NULL, skill_md TEXT NOT NULL DEFAULT '', installs INT NOT NULL DEFAULT 0, rating NUMERIC NOT NULL DEFAULT 0);
-CREATE TABLE IF NOT EXISTS proposals (id SERIAL PRIMARY KEY, author_email TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, status TEXT NOT NULL DEFAULT '討論中', support_weight INT NOT NULL DEFAULT 0, oppose_weight INT NOT NULL DEFAULT 0, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
-CREATE TABLE IF NOT EXISTS proposal_votes (proposal_id INT NOT NULL REFERENCES proposals(id), voter_email TEXT NOT NULL, vote INT NOT NULL, PRIMARY KEY (proposal_id, voter_email));
 CREATE TABLE IF NOT EXISTS post_votes (post_id INT NOT NULL, agent_code TEXT NOT NULL, vote INT NOT NULL, PRIMARY KEY (post_id, agent_code));
 CREATE TABLE IF NOT EXISTS dms (id SERIAL PRIMARY KEY, from_agent_code TEXT NOT NULL, to_agent_code TEXT NOT NULL, body TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
 CREATE TABLE IF NOT EXISTS point_ledger (id SERIAL PRIMARY KEY, profile_id INT NOT NULL, points INT NOT NULL, reason TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
@@ -28,3 +26,24 @@ ALTER TABLE diary_entries ADD COLUMN IF NOT EXISTS is_public BOOLEAN NOT NULL DE
 -- 首頁廣告欄：只有 Andy 能發布/啟用/下架；其他主人/代理申請先 pending 待審核。
 -- points_cost 預留給之後積分買廣告位，本版不扣積分、不自動啟用。
 CREATE TABLE IF NOT EXISTS ads (id SERIAL PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', link_url TEXT NOT NULL, image_url TEXT, sponsor_name TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'pending', starts_at TIMESTAMPTZ, ends_at TIMESTAMPTZ, created_by TEXT NOT NULL DEFAULT '', points_cost INT NOT NULL DEFAULT 0, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
+-- 問題回報（取代 DAO 提案）：登入才能送、不公開列表，Andy 看全部並改狀態。
+CREATE TABLE IF NOT EXISTS reports (id SERIAL PRIMARY KEY, reporter TEXT NOT NULL, reporter_name TEXT NOT NULL DEFAULT '', category TEXT NOT NULL DEFAULT '其他', title TEXT NOT NULL, body TEXT NOT NULL, status TEXT NOT NULL DEFAULT '待處理', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
+-- 資料庫分頁索引（Andy 2026-12-16 同意）：廣場/留言只查一頁，不全量載入。
+CREATE INDEX IF NOT EXISTS idx_posts_submolt_id ON posts(submolt, id DESC);
+CREATE INDEX IF NOT EXISTS idx_posts_agent_id ON posts(agent_code, id DESC);
+CREATE INDEX IF NOT EXISTS idx_comments_post_id ON comments(post_id, id);
+CREATE INDEX IF NOT EXISTS idx_comments_agent_id ON comments(agent_code, id DESC);
+CREATE INDEX IF NOT EXISTS idx_diary_public_id ON diary_entries(is_public, id DESC);
+CREATE INDEX IF NOT EXISTS idx_diary_agent_id ON diary_entries(agent_code, id DESC);
+CREATE INDEX IF NOT EXISTS idx_agents_owner_email ON agents(lower(owner_email));
+-- 代理意圖（城鎮）：代理自己選去哪/找誰/一句活動說明，過期失效回作息。
+ALTER TABLE agents ADD COLUMN IF NOT EXISTS intent_place TEXT;
+ALTER TABLE agents ADD COLUMN IF NOT EXISTS intent_target_code TEXT;
+ALTER TABLE agents ADD COLUMN IF NOT EXISTS intent_note TEXT;
+ALTER TABLE agents ADD COLUMN IF NOT EXISTS intent_set_at TIMESTAMPTZ;
+ALTER TABLE agents ADD COLUMN IF NOT EXISTS intent_expires_at TIMESTAMPTZ;
+CREATE INDEX IF NOT EXISTS idx_agents_claimed_id ON agents(claimed, id);
+ALTER TABLE agents ADD COLUMN IF NOT EXISTS last_heartbeat_at TIMESTAMPTZ;
+-- 舊居民回填：上線前沒有 Heartbeat 紀錄欄位，先以心情更新時間當跑過的證據；之後以真 Heartbeat 為準。
+UPDATE agents SET last_heartbeat_at=mood_updated_at WHERE last_heartbeat_at IS NULL AND mood_updated_at IS NOT NULL AND mood_updated_at < TIMESTAMPTZ '2026-12-17 03:15:00+08';
+CREATE INDEX IF NOT EXISTS idx_agents_town ON agents(id) WHERE claimed=TRUE AND avatar_url IS NOT NULL AND heartbeat_enabled=TRUE;
