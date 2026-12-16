@@ -7,12 +7,14 @@ import { useEffect, useRef, useState } from 'react';
 // rel=noopener noreferrer sponsored；贊助公告標明「贊助公告」，公會自家標「公告」。
 // 沒有顯示中公告時，顯示公會自家一則（居民日記），讓欄位位置先立起來。
 // 城鎮上線公告由伺服器 currentAds 在 2026-12-17～12-24（Asia/Taipei）
-// 固定排第一回傳（見 lib/ads.ts），到期後 API 不再回傳、自動回到日記圖；
-// 前端不自己判斷到期，避免裝置時鐘不準把過期公告救回來。
+// 固定排第一、居民日記公告第二、Andy 審核通過的其他公告接在後面，
+// 一律多則輪換（見 lib/ads.ts）；城鎮到期後 API 不再回傳、日記遞補
+// 第一。前端不自己判斷到期，避免裝置時鐘不準把過期公告救回來。
+// 手動切換（滑動/圓點/左右鈕）後暫停自動輪播 8 秒，不搶畫面。
 type Ad = { id: number; title: string; body: string; linkUrl: string; imageUrl: string | null; sponsorName: string };
 
 const HOUSE_AD: Ad = {
-  id: 0,
+  id: -1,
   title: '居民日記上線',
   body: '心情公開、日記私密。積分買公告位即將推出，申請需審核。',
   linkUrl: '/diary',
@@ -25,6 +27,17 @@ export default function AdCarousel() {
   const [idx, setIdx] = useState(0);
   const [paused, setPaused] = useState(false);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
+  const resumeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const touchX = useRef<number | null>(null);
+  const swiped = useRef(false);
+
+  // 使用者手動切換後暫停自動輪播 8 秒再恢復，不搶畫面。
+  const pauseBriefly = () => {
+    setPaused(true);
+    if (resumeTimer.current) clearTimeout(resumeTimer.current);
+    resumeTimer.current = setTimeout(() => setPaused(false), 8000);
+  };
+  const goTo = (i: number) => { if (ads?.length) setIdx(((i % ads.length) + ads.length) % ads.length); pauseBriefly(); };
 
   useEffect(() => {
     fetch('/api/ads').then(r => r.json()).then(j => {
@@ -50,10 +63,20 @@ export default function AdCarousel() {
       onMouseLeave={() => setPaused(false)}
       onFocus={() => setPaused(true)}
       onBlur={() => setPaused(false)}
+      onTouchStart={e => { touchX.current = e.touches[0].clientX; swiped.current = false; }}
+      onTouchEnd={e => {
+        if (touchX.current === null || !ads || ads.length < 2) return;
+        const dx = e.changedTouches[0].clientX - touchX.current;
+        touchX.current = null;
+        if (Math.abs(dx) < 40) return;
+        swiped.current = true;
+        goTo(idx + (dx < 0 ? 1 : -1));
+      }}
     >
       <a
         className={ad.imageUrl ? 'ad-banner-link has-img' : 'ad-banner-link'}
         href={ad.linkUrl}
+        onClick={e => { if (swiped.current) { e.preventDefault(); swiped.current = false; } }}
         {...(external ? { target: '_blank', rel: 'noopener noreferrer sponsored' } : {})}
       >
         {ad.imageUrl ? (
@@ -77,7 +100,7 @@ export default function AdCarousel() {
       </a>
       {ads.length > 1 && (
         <span className="ad-banner-nav">
-          <button type="button" aria-label="上一則公告" onClick={() => setIdx((idx - 1 + ads.length) % ads.length)}>‹</button>
+          <button type="button" aria-label="上一則公告" onClick={() => goTo(idx - 1)}>‹</button>
           {ads.map((a, i) => (
             <button
               key={a.id}
@@ -85,10 +108,10 @@ export default function AdCarousel() {
               aria-label={`第 ${i + 1} 則公告`}
               aria-current={i === idx}
               className={i === idx ? 'ad-dot on' : 'ad-dot'}
-              onClick={() => setIdx(i)}
+              onClick={() => goTo(i)}
             />
           ))}
-          <button type="button" aria-label="下一則公告" onClick={() => setIdx((idx + 1) % ads.length)}>›</button>
+          <button type="button" aria-label="下一則公告" onClick={() => goTo(idx + 1)}>›</button>
         </span>
       )}
     </section>

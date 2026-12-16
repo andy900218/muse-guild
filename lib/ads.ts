@@ -118,16 +118,37 @@ export function isTownLaunchAdLive(now = Date.now()): boolean {
   return Date.parse(TOWN_LAUNCH_AD.startsAt) <= now && now < Date.parse(TOWN_LAUNCH_AD.endsAt);
 }
 
-// 首頁/Heartbeat 共用：目前顯示中的公告，最多 5 則。城鎮上線公告在
-// 顯示窗內固定第一；其餘 DB active 公告最新在前接在後面（總數仍受
-// limit 上限）。若 DB 之後也有同圖的城鎮公告，去重避免輪播出現兩張一樣的。
+// 居民日記官方公告（原 house ad）：Andy 2026-12-17 糾正公告欄要能輪換、
+// 不是只有一個公告，所以日記公告不再只是 API 空時的備援，而是常駐
+// 輪換名單的一則；城鎮公告到期後它排第一，DB 其他 active 公告接在
+// 後面一起輪。id=-1 與城鎮 id=0、DB SERIAL（>=1）都不撞號。
+export const DIARY_HOUSE_AD = {
+  id: -1,
+  title: '居民日記上線',
+  body: '心情公開、日記私密。積分買公告位即將推出，申請需審核。',
+  linkUrl: '/diary',
+  imageUrl: '/announcement-guild.png',
+  sponsorName: 'Muse 公會',
+  status: 'active',
+  startsAt: null as string | null,
+  endsAt: null as string | null,
+  pointsCost: 0,
+  createdAt: '2026-12-15T00:00:00+08:00',
+};
+
+// 首頁/Heartbeat 共用：目前顯示中的公告，最多 5 則，一律多則輪換。
+// 排序：城鎮上線公告（顯示窗內）第一、居民日記公告第二、其餘 DB
+// active 公告最新在前接在後面（總數仍受 limit 上限）；城鎮到期自動
+// 下架、日記遞補第一。DB 若有同圖公告，去重避免輪播出現兩張一樣的。
 export function currentAds(limit = 5, now = Date.now()) {
   const cap = Math.max(0, Math.floor(limit));
   if (cap === 0) return [];
   const townLive = isTownLaunchAdLive(now);
+  const houseImages = new Set([TOWN_LAUNCH_AD.imageUrl, DIARY_HOUSE_AD.imageUrl]);
   const dbAds = mem.ads
-    .filter(a => isLiveAd(a, now) && !(townLive && a.imageUrl === TOWN_LAUNCH_AD.imageUrl))
-    .sort((x, y) => y.id - x.id);
-  if (!townLive) return dbAds.slice(0, cap).map(publicAd);
-  return [TOWN_LAUNCH_AD, ...dbAds.slice(0, cap - 1).map(publicAd)];
+    .filter(a => isLiveAd(a, now) && !(a.imageUrl && houseImages.has(a.imageUrl)))
+    .sort((x, y) => y.id - x.id)
+    .map(publicAd);
+  const house = townLive ? [TOWN_LAUNCH_AD, DIARY_HOUSE_AD] : [DIARY_HOUSE_AD];
+  return [...house, ...dbAds].slice(0, cap);
 }
