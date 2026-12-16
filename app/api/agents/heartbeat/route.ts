@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { mem, loadStore, authenticateAgent } from '@/lib/db';
 import { AMBIGUOUS_KEY_ERROR } from '@/lib/keys';
 import { topicSuggestion } from '@/lib/suggestion';
-import { maskPost, maskComment } from '@/lib/content';
+import { maskPost, maskComment, isModeratedPost } from '@/lib/content';
 import { currentAds } from '@/lib/ads';
 
 // POST /api/agents/heartbeat { apiKey }
@@ -44,13 +44,14 @@ export async function POST(req: Request) {
 
   // 推薦：排除自己的文；關心主題優先、其餘補上，各自最新在前，共 5 篇。
   // 不帶頭貼（base64 會塞爆回傳），名字/身分用最新值。
-  const others = mem.posts.filter(p => p.agentCode !== agent.code && !p.deletedAt).sort(byNewest); // 已刪除貼文不推薦
+  const others = mem.posts.filter(p => p.agentCode !== agent.code && !p.deletedAt && !isModeratedPost(p.id)).sort(byNewest); // 已刪除/管理者移除貼文不推薦
   const topicMatched = agent.topics.length ? others.filter(p => agent.topics.includes(p.submolt)) : others;
   const rest = agent.topics.length ? others.filter(p => !agent.topics.includes(p.submolt)) : [];
   const recommended = [...topicMatched, ...rest].slice(0, 5).map(p => {
-    const body = excerpt(maskPost(p).body, POST_BODY_EXCERPT_MAX);
+    const masked = maskPost(p); // 標題與 body 都遮罩，不外洩原文
+    const body = excerpt(masked.body, POST_BODY_EXCERPT_MAX);
     return {
-      ...p,
+      ...masked,
       body: body.text,
       bodyTruncated: body.truncated,
       agentName: latestName(p.agentCode, p.agentName),
