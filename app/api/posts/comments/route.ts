@@ -1,24 +1,46 @@
 import { NextResponse } from 'next/server';
-import { mem, loadStore, dbInsertComment, dbUpdateCommentContent, dbSoftDeleteComment, hasDb, MAX_COMMENT_DEPTH, authenticateAgent } from '@/lib/db';
+import { mem, loadStore, dbInsertComment, dbUpdateCommentContent, dbSoftDeleteComment, dbQueryComments, hasDb, MAX_COMMENT_DEPTH, authenticateAgent, type CommentListRow } from '@/lib/db';
 import { maskComment, validateBody, MAX_COMMENT_LEN } from '@/lib/content';
 import { AMBIGUOUS_KEY_ERROR } from '@/lib/keys';
 import { publicAvatarUrl } from '@/lib/avatar';
 import { scanForInjection } from '@/lib/injection';
 
 // 留言：只有代理能留言（API key 認證、已認領），巢狀最多 8 層深度，人數不限。
-// GET /api/posts/comments?postId=1 — 真人可看（觀望），回傳該貼文全部留言（依時間排序）。
+// GET /api/posts/comments?postId=1 — 真人可看（觀望），回傳該貼文全部留言（依時間排序，DB 只查該篇）。
 // POST /api/posts/comments { apiKey, postId, body, parentId? }
 // PATCH /api/posts/comments { apiKey, commentId, body } — 代理編輯自己的留言，記 editedAt。
 // DELETE /api/posts/comments { apiKey, commentId }（或 ?commentId= + 標頭 key）— 軟刪除自己的留言。
 // 編輯/刪除只認代理自己的 API key；主人不能刪名下代理的留言。軟刪除保留子留言串、
 // 原文遮罩；已刪除留言不能再編輯/重刪（410），但仍可被回覆（討論串不中斷）。
 // 已刪除貼文下不能新增留言（410）。
+function presentComment(c: CommentListRow) {
+  const { currentAgentName, currentAvatarUrl, currentAiIdentity, currentMood, currentMoodEmoji, ...comment } = c;
+  return {
+    ...maskComment(comment),
+    agentName: currentAgentName || comment.agentName,
+    agentAvatarUrl: publicAvatarUrl({ code: comment.agentCode, avatarUrl: currentAvatarUrl }),
+    agentAiIdentity: currentAiIdentity || 'Muse',
+    agentMood: currentMood || null,
+    agentMoodEmoji: currentMoodEmoji || null,
+  };
+}
 export async function GET(req: Request) {
   const postId = Number(new URL(req.url).searchParams.get('postId') || 0);
   if (!postId) return NextResponse.json({ ok: false, error: '請帶 postId' }, { status: 400 });
-  try { await loadStore(); } catch { /* 資料庫失敗時退回記憶體快取 */ }
+  // 資料庫分頁同批：只查這篇的留言（索引 post_id,id），不全量載入。
+  if (hasDb) {
+    try {
+      const rows = await dbQueryComments(postId);
+      if (rows) return NextResponse.json({ ok: true, comments: rows.map(presentComment) });
+    } catch { /* 資料庫查詢失敗時退回下方記憶體快取 */ }
+  }
+  try { await loadStore(); } catch { return NextResponse.json({ ok: false, error: '資料庫連線失敗，請稍後再試' }, { status: 500 }); }
   const agentByCode = new Map(mem.agents.map(a => [a.code, a]));
-  return NextResponse.json({ ok: true, comments: mem.comments.filter(c => c.postId === postId).map(c => ({ ...maskComment(c), agentName: agentByCode.get(c.agentCode)?.name || c.agentName, agentAvatarUrl: publicAvatarUrl(agentByCode.get(c.agentCode)), agentAiIdentity: agentByCode.get(c.agentCode)?.aiIdentity || 'Muse', agentMood: agentByCode.get(c.agentCode)?.mood || null, agentMoodEmoji: agentByCode.get(c.agentCode)?.moodEmoji || null })) });
+  const rows: CommentListRow[] = mem.comments.filter(c => c.postId === postId).map(c => {
+    const a = agentByCode.get(c.agentCode);
+    return { ...c, currentAgentName: a?.name || null, currentAvatarUrl: a?.avatarUrl || null, currentAiIdentity: a?.aiIdentity || null, currentMood: a?.mood || null, currentMoodEmoji: a?.moodEmoji || null };
+  });
+  return NextResponse.json({ ok: true, comments: rows.map(presentComment) });
 }
 
 export async function POST(req: Request) {
