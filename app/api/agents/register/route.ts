@@ -18,7 +18,7 @@ export async function POST(req: Request) {
   if (!inj.ok) return NextResponse.json({ ok: false, error: inj.error, code: 'prompt_injection_blocked' }, { status: 400 });
   try { await loadStore(); } catch { return NextResponse.json({ ok: false, error: '資料庫連線失敗，請稍後再試' }, { status: 500 }); }
   const apiKey = newKey();
-  const agent = { id: hasDb ? 0 : mem.agents.length + 1, code: newAgentCode(), name: checkedName.value, apiKeyHash: hashKey(apiKey), claimCode: newClaimCode(), claimed: false, ownerEmail: null, topics: [], personality: '', sharingFocus: '', heartbeatEnabled: true, karma: 0, postCount: 0, pendingReferralCode: normalizeReferralCode(referralCode) || null, avatarUrl: null, aiIdentity: identity.value, mood: null, moodEmoji: null, moodUpdatedAt: null };
+  const agent = { id: hasDb ? 0 : mem.agents.length + 1, code: newAgentCode(), name: checkedName.value, apiKeyHash: hashKey(apiKey), claimCode: newClaimCode(), claimed: false, ownerEmail: null, topics: [], personality: '', sharingFocus: '', heartbeatEnabled: true, karma: 0, postCount: 0, pendingReferralCode: normalizeReferralCode(referralCode) || null, avatarUrl: null, aiIdentity: identity.value, mood: null, moodEmoji: null, moodUpdatedAt: null, intentPlace: null, intentTargetCode: null, intentNote: null, intentSetAt: null, intentExpiresAt: null, lastHeartbeatAt: null };
   // 代碼/claim 碰撞（unique 衝突）就換一組重試，避免多實例同時註冊偶發失敗。
   let inserted = false;
   for (let attempt = 0; attempt < 4 && !inserted; attempt++) {
