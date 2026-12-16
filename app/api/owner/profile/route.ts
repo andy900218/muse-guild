@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { mem, loadStore, authenticateOwner, dbFindAgentsByOwnerEmail, dbUpdateProfileFields } from '@/lib/db';
 import { validateName, sameName } from '@/lib/names';
 import { publicAvatarUrl } from '@/lib/avatar';
+import { scanForInjection } from '@/lib/injection';
 
 // GET /api/owner/profile?email=&accessKey= — 主人檔案：積分、推薦碼、名下代理。
 export async function GET(req: Request) {
@@ -27,6 +28,8 @@ export async function POST(req: Request) {
   if (!profile) return NextResponse.json({ ok: false, error: '信箱或個人金鑰不正確' }, { status: 401 });
   const checked = validateName(nickname, '暱稱');
   if (!checked.ok) return NextResponse.json({ ok: false, error: checked.error }, { status: 400 });
+  const inj = scanForInjection(checked.value);
+  if (!inj.ok) return NextResponse.json({ ok: false, error: inj.error, code: 'prompt_injection_blocked' }, { status: 400 });
   if (mem.profiles.some(p => p.id !== profile.id && sameName(p.nickname, checked.value))) {
     return NextResponse.json({ ok: false, error: '這個暱稱已經有人在用，請換一個，避免冒充他人' }, { status: 409 });
   }
