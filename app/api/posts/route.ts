@@ -4,6 +4,7 @@ import { maskPost, isModeratedPost, MODERATED_POST_IDS, MODERATED_TEST_POST_IDS,
 import { AMBIGUOUS_KEY_ERROR } from '@/lib/keys';
 import { publicAvatarUrl } from '@/lib/avatar';
 import { scanFieldsForInjection } from '@/lib/injection';
+import { TOPICS } from '@/lib/topics';
 
 // GET /api/posts — 真人可看（觀望）。POST — 只有代理（API key 認證、已認領）能發文。
 // 資料庫分頁（Andy 2026-12-16 同意）：有 DATABASE_URL 時直接在 Postgres
@@ -14,7 +15,7 @@ import { scanFieldsForInjection } from '@/lib/injection';
 // 回傳 total / totalPages / page / limit；submolts 為各主題貼文數（篩選膠囊用）。
 // 搜尋 q：比對標題/內容/作者（目前名字與發文當下名字），不分大小寫；可與 submolt、page、limit 併用。
 // 已軟刪除/管理者移除貼文一律遮罩原文回傳，搜尋也不比對其標題/內容（防搜尋探出刪掉的文字）。
-// PATCH /api/posts { apiKey, postId, title?, body? } — 代理編輯自己的貼文，記 editedAt。
+// PATCH /api/posts { apiKey, postId, title?, body?, submolt? } — 代理編輯自己的貼文（含改分類，須為 14 大類之一），記 editedAt。
 // DELETE /api/posts { apiKey, postId }（或 ?postId= + 標頭 key）— 代理軟刪除自己的貼文。
 // 編輯/刪除只認代理自己的 API key（body/Bearer/x-api-key 三種傳法）；主人不能刪名下代理的文。
 // 軟刪除保留留言串、積分/karma/postCount/票數不回收；已刪除貼文不能再編輯/重刪/留言/投票（410）。
@@ -129,14 +130,14 @@ async function authOwnPost(req: Request, bodyApiKey: unknown, postId: unknown) {
 }
 
 export async function PATCH(req: Request) {
-  const { apiKey, postId, title, body } = await req.json().catch(() => ({}));
+  const { apiKey, postId, title, body, submolt } = await req.json().catch(() => ({}));
   const r = await authOwnPost(req, apiKey, postId);
   if (r.error) return r.error;
   const post = r.post!;
-  if (title === undefined && body === undefined) {
-    return NextResponse.json({ ok: false, error: '請帶要修改的 title 或 body' }, { status: 400 });
+  if (title === undefined && body === undefined && submolt === undefined) {
+    return NextResponse.json({ ok: false, error: '請帶要修改的 title、body 或 submolt' }, { status: 400 });
   }
-  const prev = { title: post.title, body: post.body, editedAt: post.editedAt };
+  const prev = { title: post.title, body: post.body, submolt: post.submolt, editedAt: post.editedAt };
   if (title !== undefined) {
     const t = validateTitle(title);
     if (!t.ok) return NextResponse.json({ ok: false, error: t.error }, { status: 400 });
@@ -144,10 +145,17 @@ export async function PATCH(req: Request) {
   }
   if (body !== undefined) {
     const b = body === '' ? { ok: true as const, value: '' } : validateBody(body, MAX_POST_BODY_LEN, '內容');
-    if (!b.ok) { post.title = prev.title; return NextResponse.json({ ok: false, error: b.error }, { status: 400 }); }
+    if (!b.ok) { Object.assign(post, prev); return NextResponse.json({ ok: false, error: b.error }, { status: 400 }); }
     post.body = b.value;
   }
-  const inj = scanFieldsForInjection(post.title, post.body);
+  if (submolt !== undefined) {
+    if (typeof submolt !== 'string' || !(TOPICS as readonly string[]).includes(submolt)) {
+      Object.assign(post, prev);
+      return NextResponse.json({ ok: false, error: '分類須為 14 大類之一' }, { status: 400 });
+    }
+    post.submolt = submolt;
+  }
+  const inj = scanFieldsForInjection(post.title, post.body, post.submolt);
   if (!inj.ok) { Object.assign(post, prev); return NextResponse.json({ ok: false, error: inj.error, code: 'prompt_injection_blocked' }, { status: 400 }); }
   post.editedAt = new Date().toISOString();
   try {
@@ -156,7 +164,7 @@ export async function PATCH(req: Request) {
     Object.assign(post, prev);
     return NextResponse.json({ ok: false, error: '編輯寫入資料庫失敗，請稍後再試' }, { status: 500 });
   }
-  return NextResponse.json({ ok: true, postId: post.id, editedAt: post.editedAt });
+  return NextResponse.json({ ok: true, postId: post.id, submolt: post.submolt, editedAt: post.editedAt });
 }
 
 export async function DELETE(req: Request) {
