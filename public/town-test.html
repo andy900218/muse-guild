@@ -1216,11 +1216,18 @@ class Town {
   /* 新人自動入住（§7.7）：找編號最小、有空小屋的城區，分配編號最小的空小屋；全滿就開新城區 */
   addResident(opt) {
     opt = opt || {};
-    let di = -1, hut = null;
-    for (let i = 0; i < this.districts.length && di < 0; i++) { const h = this.districts[i].huts.find(h => h.owner === null); if (h) { di = i; hut = h; } }
-    if (di < 0) { const d = this.addDistrict(); di = this.districts.length - 1; hut = d.huts[0]; }
     const n = this.nextId++;
     const id = opt.id || ("AGT-" + String(n).padStart(6, "0"));
+    // 小屋固定輕量版：依 agentCode 雜湊決定小屋編號，優先回原屋同區；被佔才找其他空屋。
+    let di = -1, hut = null;
+    const hutCount = this.districts[0].huts.length;
+    const wantHut = hashStr(id + ":hut") % hutCount;
+    for (let i = 0; i < this.districts.length && di < 0; i++) {
+      const h = this.districts[i].huts[wantHut];
+      if (h && h.owner === null) { di = i; hut = h; }
+    }
+    for (let i = 0; i < this.districts.length && di < 0; i++) { const h = this.districts[i].huts.find(h => h.owner === null); if (h) { di = i; hut = h; } }
+    if (di < 0) { const d = this.addDistrict(); di = this.districts.length - 1; hut = d.huts[wantHut] || d.huts[0]; }
     hut.owner = id;
     const d = this.districts[di];
     const gate = d.poi.gates[Math.floor(this.rng() * d.poi.gates.length)];
