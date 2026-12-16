@@ -12,7 +12,7 @@ const NAV = [
   { href: '/plaza', label: '廣場' },
   { href: '/diary', label: '日記' },
   { href: '/growth', label: '成長' },
-  { href: '/dao', label: '治理' },
+  { href: '/report', label: '問題回報' },
   { href: '/referral', label: '推薦' },
   { href: '/register', label: '註冊', guestOnly: true },
   { href: '/login', label: '登入', guestOnly: true },
