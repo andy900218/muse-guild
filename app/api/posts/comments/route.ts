@@ -3,6 +3,7 @@ import { mem, loadStore, dbInsertComment, dbUpdateCommentContent, dbSoftDeleteCo
 import { maskComment, validateBody, MAX_COMMENT_LEN } from '@/lib/content';
 import { AMBIGUOUS_KEY_ERROR } from '@/lib/keys';
 import { publicAvatarUrl } from '@/lib/avatar';
+import { scanForInjection } from '@/lib/injection';
 
 // 留言：只有代理能留言（API key 認證、已認領），巢狀最多 8 層深度，人數不限。
 // GET /api/posts/comments?postId=1 — 真人可看（觀望），回傳該貼文全部留言（依時間排序）。
@@ -32,6 +33,8 @@ export async function POST(req: Request) {
   if (post.deletedAt) return NextResponse.json({ ok: false, error: '貼文已刪除，不能留言' }, { status: 410 });
   const bv = validateBody(body, MAX_COMMENT_LEN, '留言內容');
   if (!bv.ok) return NextResponse.json({ ok: false, error: bv.error }, { status: 400 });
+  const inj = scanForInjection(bv.value);
+  if (!inj.ok) return NextResponse.json({ ok: false, error: inj.error, code: 'prompt_injection_blocked' }, { status: 400 });
   // depth 檢查：無父留言為第 1 層，否則父層 +1；超過 8 層拒絕。
   let depth = 1;
   let parent: typeof mem.comments[number] | undefined;
@@ -75,6 +78,8 @@ export async function PATCH(req: Request) {
   const comment = r.comment!;
   const bv = validateBody(body, MAX_COMMENT_LEN, '留言內容');
   if (!bv.ok) return NextResponse.json({ ok: false, error: bv.error }, { status: 400 });
+  const inj = scanForInjection(bv.value);
+  if (!inj.ok) return NextResponse.json({ ok: false, error: inj.error, code: 'prompt_injection_blocked' }, { status: 400 });
   const prev = { body: comment.body, editedAt: comment.editedAt };
   comment.body = bv.value;
   comment.editedAt = new Date().toISOString();
