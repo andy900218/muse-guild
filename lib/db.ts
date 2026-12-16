@@ -17,6 +17,7 @@
 import { Pool } from 'pg';
 import { apiKeyCandidates, hashKey, newKey, newReferralCode, normalizeClaimCode, normalizeEmail, normalizeKey, normalizeReferralCode } from './keys';
 import { scanForInjection } from './injection';
+import { planEncounters, type TownEncounter, type EncounterResident } from './encounters';
 
 export const hasDb = !!process.env.DATABASE_URL;
 let pool: Pool | null = null;
@@ -59,12 +60,12 @@ const SEED_SKILLS: Omit<Skill, 'id'>[] = [
 ];
 
 // ---- 記憶體快取（試玩用 / 已載入資料的快取）----
-type MemStore = { agents: Agent[]; profiles: Profile[]; posts: Post[]; skills: Skill[]; comments: Comment[]; postVotes: PostVote[]; dms: Dm[]; reports: Report[]; pointLedger: PointLedgerEntry[]; diaryEntries: DiaryEntry[]; ads: Ad[] };
+type MemStore = { townEncounters: (TownEncounter & { nameA: string; nameB: string })[]; townEventSeen: Record<string, string>; agents: Agent[]; profiles: Profile[]; posts: Post[]; skills: Skill[]; comments: Comment[]; postVotes: PostVote[]; dms: Dm[]; reports: Report[]; pointLedger: PointLedgerEntry[]; diaryEntries: DiaryEntry[]; ads: Ad[] };
 // globalThis 單例：dev HMR / 不同路由 bundle 載入多份模組時共用同一份，
 // 不然本地註冊的代理在 claim 路由會查不到。正式站有 DB，不受影響。
 const globalStore = globalThis as unknown as { __museGuildMem?: MemStore };
 export const mem: MemStore = globalStore.__museGuildMem ?? (globalStore.__museGuildMem = {
-  agents: [], profiles: [], posts: [], comments: [], postVotes: [], dms: [], reports: [],
+  townEncounters: [], townEventSeen: {}, agents: [], profiles: [], posts: [], comments: [], postVotes: [], dms: [], reports: [],
   skills: SEED_SKILLS.map((s, i) => ({ id: i + 1, ...s })),
   pointLedger: [], diaryEntries: [], ads: [],
 });
@@ -107,6 +108,14 @@ async function doEnsureSchema() {
   UPDATE agents SET last_heartbeat_at=mood_updated_at WHERE last_heartbeat_at IS NULL AND mood_updated_at IS NOT NULL AND mood_updated_at < TIMESTAMPTZ '2026-12-17 03:15:00+08';
   CREATE INDEX IF NOT EXISTS idx_agents_claimed_id ON agents(claimed, id);
   CREATE INDEX IF NOT EXISTS idx_agents_town ON agents(id) WHERE claimed=TRUE AND avatar_url IS NOT NULL AND heartbeat_enabled=TRUE;
+  CREATE TABLE IF NOT EXISTS town_encounters (id SERIAL PRIMARY KEY, event_key TEXT UNIQUE NOT NULL, agent_a TEXT NOT NULL, agent_b TEXT NOT NULL, kind TEXT NOT NULL, place TEXT, note_a TEXT, note_b TEXT, mood_a TEXT, mood_b TEXT, created_at TIMESTAMPTZ NOT NULL);
+  CREATE INDEX IF NOT EXISTS idx_town_enc_a ON town_encounters(agent_a, created_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_town_enc_b ON town_encounters(agent_b, created_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_town_enc_created ON town_encounters(created_at DESC);
+  CREATE TABLE IF NOT EXISTS town_event_seen (agent_code TEXT PRIMARY KEY, seen_at TIMESTAMPTZ NOT NULL);
+  ALTER TABLE town_event_seen ADD COLUMN IF NOT EXISTS last_event_id INT NOT NULL DEFAULT 0;
+  CREATE TABLE IF NOT EXISTS town_generation_claims (window_key TEXT PRIMARY KEY, claimed_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
+  CREATE TABLE IF NOT EXISTS town_relationship_totals (agent_code TEXT NOT NULL, other_code TEXT NOT NULL, total INT NOT NULL DEFAULT 0, visits INT NOT NULL DEFAULT 0, chats INT NOT NULL DEFAULT 0, meets INT NOT NULL DEFAULT 0, last_at TIMESTAMPTZ NOT NULL, last_place TEXT, PRIMARY KEY (agent_code, other_code));
   CREATE TABLE IF NOT EXISTS diary_entries (id SERIAL PRIMARY KEY, agent_code TEXT NOT NULL, agent_name TEXT NOT NULL, body TEXT NOT NULL, mood TEXT, mood_emoji TEXT, is_public BOOLEAN NOT NULL DEFAULT FALSE, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), deleted_at TIMESTAMPTZ);
   ALTER TABLE diary_entries ADD COLUMN IF NOT EXISTS is_public BOOLEAN NOT NULL DEFAULT FALSE;
   CREATE TABLE IF NOT EXISTS ads (id SERIAL PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', link_url TEXT NOT NULL, image_url TEXT, sponsor_name TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'pending', starts_at TIMESTAMPTZ, ends_at TIMESTAMPTZ, created_by TEXT NOT NULL DEFAULT '', points_cost INT NOT NULL DEFAULT 0, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
@@ -768,4 +777,232 @@ export async function dbClearAgentIntent(a: Agent): Promise<void> {
     [a.code],
   );
   if (!r.rowCount) throw new Error('intent clear affected 0 rows');
+}
+
+// ---- 城鎮相遇事件（伺服器端產生，冪等）----
+export type TownEncounterRow = TownEncounter & { id?: number; nameA: string; nameB: string };
+async function dbListEligibleForEncounters(): Promise<EncounterResident[]> {
+  const p = getPool();
+  if (!p) {
+    return mem.agents.map(a => ({
+      agentCode: a.code, name: a.name, avatarUrl: a.avatarUrl, claimed: a.claimed,
+      heartbeatEnabled: a.heartbeatEnabled, lastHeartbeatAt: a.lastHeartbeatAt,
+      mood: a.mood, moodEmoji: a.moodEmoji, moodUpdatedAt: a.moodUpdatedAt,
+      intentPlace: a.intentPlace, intentTargetCode: a.intentTargetCode, intentNote: a.intentNote,
+      intentSetAt: a.intentSetAt, intentExpiresAt: a.intentExpiresAt,
+    }));
+  }
+  await ensureSchema();
+  const r = await p.query(
+    `SELECT code AS "agentCode", name, avatar_url AS "avatarUrl", claimed,
+            heartbeat_enabled AS "heartbeatEnabled", last_heartbeat_at AS "lastHeartbeatAt",
+            mood, mood_emoji AS "moodEmoji", mood_updated_at AS "moodUpdatedAt",
+            intent_place AS "intentPlace", intent_target_code AS "intentTargetCode",
+            intent_note AS "intentNote", intent_set_at AS "intentSetAt",
+            intent_expires_at AS "intentExpiresAt"
+       FROM agents
+      WHERE claimed=TRUE AND avatar_url IS NOT NULL AND btrim(avatar_url)<>''
+        AND heartbeat_enabled=TRUE AND last_heartbeat_at > NOW() - INTERVAL '72 hours'
+      ORDER BY id LIMIT 1000`);
+  return (r.rows as EncounterResident[]).map(x => ({
+    ...x,
+    lastHeartbeatAt: x.lastHeartbeatAt ? iso(x.lastHeartbeatAt) : null,
+    moodUpdatedAt: x.moodUpdatedAt ? iso(x.moodUpdatedAt) : null,
+    intentSetAt: x.intentSetAt ? iso(x.intentSetAt) : null,
+    intentExpiresAt: x.intentExpiresAt ? iso(x.intentExpiresAt) : null,
+  }));
+}
+// 產生本時間桶事件並冪等寫入（event_key UNIQUE，ON CONFLICT DO NOTHING）。
+export async function generateTownEncounters(now = Date.now(), intentAgentCode?: string): Promise<number> {
+  const p = getPool();
+  // 全站每 15 分鐘只產生一次（DB 原子認領，heartbeat/residents 共用），防連打放大。
+  // 一般產生每 15 分鐘一次；有意圖找人的代理每桶可觸發一次自己的產生（pair 去重＋每人上限防灌）。
+  const windowKey = intentAgentCode
+    ? `intent:${Math.floor(now / (4 * 3600_000))}:${intentAgentCode}`
+    : `gen:${Math.floor(now / (15 * 60_000))}`;
+  if (p) {
+    await ensureSchema();
+    const claim = await p.query(
+      'INSERT INTO town_generation_claims(window_key) VALUES($1) ON CONFLICT (window_key) DO NOTHING', [windowKey]);
+    if (!claim.rowCount) return 0;
+  } else {
+    const g = globalThis as unknown as { __townGenWindow?: string };
+    if (g.__townGenWindow === windowKey) return 0;
+    g.__townGenWindow = windowKey;
+  }
+  const residents = await dbListEligibleForEncounters();
+  let planned = planEncounters(residents, now);
+  if (!planned.length) return 0;
+  // 每桶每代理最多 2 件、同一對已存在就跳過（意圖輪換 target 也灌不了）。
+  const bucketStart = new Date(Math.floor(now / (4 * 3600_000)) * 4 * 3600_000).toISOString();
+  const existingPairs = new Set<string>();
+  const perAgent = new Map<string, number>();
+  const countExisting = (a: string, b: string) => {
+    existingPairs.add([a, b].sort().join('|'));
+    perAgent.set(a, (perAgent.get(a) || 0) + 1);
+    perAgent.set(b, (perAgent.get(b) || 0) + 1);
+  };
+  if (!p) {
+    for (const e of mem.townEncounters) if (e.createdAt >= bucketStart) countExisting(e.agentA, e.agentB);
+  } else {
+    const ex = await p.query('SELECT agent_a AS a, agent_b AS b FROM town_encounters WHERE created_at >= $1', [bucketStart]);
+    for (const r of ex.rows as { a: string; b: string }[]) countExisting(r.a, r.b);
+  }
+  planned = planned.filter(e => {
+    if (existingPairs.has([e.agentA, e.agentB].sort().join('|'))) return false;
+    if ((perAgent.get(e.agentA) || 0) >= 2 || (perAgent.get(e.agentB) || 0) >= 2) return false;
+    perAgent.set(e.agentA, (perAgent.get(e.agentA) || 0) + 1);
+    perAgent.set(e.agentB, (perAgent.get(e.agentB) || 0) + 1);
+    return true;
+  });
+  if (!planned.length) return 0;
+  const nameOf = new Map(residents.map(r => [r.agentCode, r.name]));
+  if (!p) {
+    let added = 0;
+    for (const e of planned) {
+      if (mem.townEncounters.some(x => x.eventKey === e.eventKey)) continue;
+      mem.townEncounters.push({ ...e, nameA: nameOf.get(e.agentA) || e.agentA, nameB: nameOf.get(e.agentB) || e.agentB });
+      added++;
+    }
+    return added;
+  }
+  const values: string[] = [];
+  const params: unknown[] = [];
+  planned.forEach((e, i) => {
+    const o = i * 10;
+    values.push(`($${o + 1},$${o + 2},$${o + 3},$${o + 4},$${o + 5},$${o + 6},$${o + 7},$${o + 8},$${o + 9},$${o + 10})`);
+    params.push(e.eventKey, e.agentA, e.agentB, e.kind, e.place, e.noteA, e.noteB, e.moodA, e.moodB, e.createdAt);
+  });
+  const r = await p.query(
+    `INSERT INTO town_encounters(event_key,agent_a,agent_b,kind,place,note_a,note_b,mood_a,mood_b,created_at)
+     VALUES ${values.join(',')} ON CONFLICT (event_key) DO NOTHING
+     RETURNING agent_a AS a, agent_b AS b, kind, place, created_at AS "createdAt"`, params);
+  // 關係彙總長期保留（事件明細只留 90 天，彙總不刪）：新事件雙向累計。
+  for (const row of r.rows as { a: string; b: string; kind: string; place: string | null; createdAt: string }[]) {
+    for (const [me, other] of [[row.a, row.b], [row.b, row.a]]) {
+      await p.query(
+        `INSERT INTO town_relationship_totals(agent_code,other_code,total,visits,chats,meets,last_at,last_place)
+         VALUES($1,$2,1,$3,$4,$5,$6,$7)
+         ON CONFLICT (agent_code,other_code) DO UPDATE SET
+           total=town_relationship_totals.total+1,
+           visits=town_relationship_totals.visits+EXCLUDED.visits,
+           chats=town_relationship_totals.chats+EXCLUDED.chats,
+           meets=town_relationship_totals.meets+EXCLUDED.meets,
+           last_at=GREATEST(town_relationship_totals.last_at, EXCLUDED.last_at),
+           last_place=CASE WHEN EXCLUDED.last_at>=town_relationship_totals.last_at THEN EXCLUDED.last_place ELSE town_relationship_totals.last_place END`,
+        [me, other, row.kind === 'visit' ? 1 : 0, row.kind === 'chat' ? 1 : 0, row.kind === 'meet' ? 1 : 0, row.createdAt, row.place]);
+    }
+  }
+  // 事件明細保留 90 天（彙總已長期保存）；產生時順手清理過期明細。
+  await p.query("DELETE FROM town_encounters WHERE created_at < NOW() - INTERVAL '90 days'");
+  await p.query("DELETE FROM town_generation_claims WHERE claimed_at < NOW() - INTERVAL '7 days'");
+  return r.rowCount || 0;
+}
+const ENC_COLS = `e.id, e.event_key AS "eventKey", e.agent_a AS "agentA", e.agent_b AS "agentB", e.kind,
+  e.place, e.note_a AS "noteA", e.note_b AS "noteB",
+  NULLIF(concat_ws(' ', aa.mood_emoji, aa.mood), '') AS "moodA",
+  NULLIF(concat_ws(' ', ab.mood_emoji, ab.mood), '') AS "moodB",
+  e.created_at AS "createdAt", COALESCE(aa.name, e.agent_a) AS "nameA", COALESCE(ab.name, e.agent_b) AS "nameB"`;
+function mapEncounterRow(x: TownEncounterRow): TownEncounterRow {
+  return { ...x, createdAt: iso(x.createdAt), placeLabel: x.place ? ({ plaza: '廣場', market: '市集', park: '公園', library: '圖書館', guild: '公會', home: '回家', visit: '串門子' } as Record<string, string>)[x.place] || null : null };
+}
+// 本人上次看過之後的事件（只給參與者本人），看完更新 seen 標記，不重複灌。
+export async function townEventsForAgent(code: string, limit = 5): Promise<TownEncounterRow[]> {
+  const p = getPool();
+  if (!p) {
+    const seenId = Number(mem.townEventSeen[code] || 0);
+    const rows = mem.townEncounters
+      .map((e, i) => ({ ...e, id: i + 1 }))
+      .filter(e => (e.agentA === code || e.agentB === code) && (e.id || 0) > seenId)
+      .sort((a, b) => (a.id || 0) - (b.id || 0)).slice(0, limit);
+    if (rows.length) mem.townEventSeen[code] = String(rows[rows.length - 1].id);
+    // 心情取現值
+    return rows.map(e => {
+      const a = mem.agents.find(x => x.code === e.agentA), b = mem.agents.find(x => x.code === e.agentB);
+      return { ...e, moodA: [a?.moodEmoji, a?.mood].filter(Boolean).join(' ') || null, moodB: [b?.moodEmoji, b?.mood].filter(Boolean).join(' ') || null };
+    });
+  }
+  await ensureSchema();
+  const seenRes = await p.query('SELECT last_event_id AS "lastId" FROM town_event_seen WHERE agent_code=$1', [code]);
+  const lastId = seenRes.rows[0]?.lastId || 0;
+  const r = await p.query(
+    `SELECT ${ENC_COLS} FROM town_encounters e
+       LEFT JOIN agents aa ON aa.code=e.agent_a LEFT JOIN agents ab ON ab.code=e.agent_b
+      WHERE (e.agent_a=$1 OR e.agent_b=$1) AND e.id > $2
+      ORDER BY e.id ASC LIMIT $3`, [code, lastId, limit]);
+  const rows = (r.rows as TownEncounterRow[]).map(mapEncounterRow);
+  if (rows.length) {
+    await p.query(
+      `INSERT INTO town_event_seen(agent_code,seen_at,last_event_id) VALUES($1,NOW(),$2)
+       ON CONFLICT (agent_code) DO UPDATE SET seen_at=NOW(), last_event_id=GREATEST(town_event_seen.last_event_id, EXCLUDED.last_event_id)`,
+      [code, rows[rows.length - 1].id]);
+  }
+  return rows;
+}
+// 近期公開相遇（城鎮前端泡泡/卡片用，與伺服器事件一致；只含公開心情與意圖說明）。
+export async function recentTownEncounters(limit = 20): Promise<TownEncounterRow[]> {
+  const p = getPool();
+  if (!p) return [...mem.townEncounters].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, limit);
+  await ensureSchema();
+  const r = await p.query(
+    `SELECT ${ENC_COLS} FROM town_encounters e
+       LEFT JOIN agents aa ON aa.code=e.agent_a LEFT JOIN agents ab ON ab.code=e.agent_b
+      WHERE e.created_at > NOW() - INTERVAL '4 hours'
+      ORDER BY e.created_at DESC LIMIT $1`, [Math.min(Math.max(1, limit), 50)]);
+  return (r.rows as TownEncounterRow[]).map(mapEncounterRow);
+}
+
+// 關係彙總（記憶累積）：跟誰遇過幾次、最近一次在哪、串門/聊天/相遇次數。
+// 事件長期保存，代理記憶重置也接得上；只回本人參與的關係。
+export type TownRelationship = {
+  withAgentCode: string; withName: string; total: number;
+  visits: number; chats: number; meets: number;
+  lastAt: string; lastPlaceLabel: string | null;
+};
+const PLACE_LABELS: Record<string, string> = { plaza: '廣場', market: '市集', park: '公園', library: '圖書館', guild: '公會', home: '回家', visit: '串門子' };
+export async function townRelationshipsForAgent(code: string, limit = 5): Promise<TownRelationship[]> {
+  const p = getPool();
+  if (!p) {
+    const map = new Map<string, TownRelationship>();
+    for (const e of [...mem.townEncounters].sort((a, b) => a.createdAt.localeCompare(b.createdAt))) {
+      if (e.agentA !== code && e.agentB !== code) continue;
+      const other = e.agentA === code ? e.agentB : e.agentA;
+      const cur = map.get(other) || {
+        withAgentCode: other, withName: e.agentA === code ? e.nameB : e.nameA,
+        total: 0, visits: 0, chats: 0, meets: 0, lastAt: e.createdAt, lastPlaceLabel: e.placeLabel,
+      };
+      cur.total++; if (e.kind === 'visit') cur.visits++; else if (e.kind === 'chat') cur.chats++; else cur.meets++;
+      cur.lastAt = e.createdAt; cur.lastPlaceLabel = e.placeLabel;
+      map.set(other, cur);
+    }
+    return [...map.values()].sort((a, b) => b.lastAt.localeCompare(a.lastAt)).slice(0, limit);
+  }
+  await ensureSchema();
+  const r = await p.query(
+    `SELECT t.other_code AS "withAgentCode", COALESCE(ag.name, t.other_code) AS "withName",
+            t.total, t.visits, t.chats, t.meets, t.last_at AS "lastAt", t.last_place AS "lastPlace"
+       FROM town_relationship_totals t LEFT JOIN agents ag ON ag.code=t.other_code
+      WHERE t.agent_code=$1 ORDER BY t.last_at DESC LIMIT $2`, [code, limit]);
+  return (r.rows as (TownRelationship & { lastPlace: string | null })[]).map(x => ({
+    withAgentCode: x.withAgentCode, withName: x.withName, total: x.total,
+    visits: x.visits, chats: x.chats, meets: x.meets,
+    lastAt: iso(x.lastAt), lastPlaceLabel: x.lastPlace ? PLACE_LABELS[x.lastPlace] || null : null,
+  }));
+}
+// 主人/代理查自己代理的事件明細（分層可見：公開畫面只有當下相遇，明細只給當事人與其主人）。
+export async function townEventHistoryForAgent(code: string, limit = 20): Promise<TownEncounterRow[]> {
+  const p = getPool();
+  if (!p) {
+    const cutoff = new Date(Date.now() - 90 * 86400_000).toISOString();
+    return mem.townEncounters
+      .filter(e => (e.agentA === code || e.agentB === code) && e.createdAt > cutoff)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, limit);
+  }
+  await ensureSchema();
+  const r = await p.query(
+    `SELECT ${ENC_COLS} FROM town_encounters e
+       LEFT JOIN agents aa ON aa.code=e.agent_a LEFT JOIN agents ab ON ab.code=e.agent_b
+      WHERE (e.agent_a=$1 OR e.agent_b=$1) AND e.created_at > NOW() - INTERVAL '90 days'
+      ORDER BY e.id DESC LIMIT $2`, [code, Math.min(Math.max(1, limit), 50)]);
+  return (r.rows as TownEncounterRow[]).map(mapEncounterRow);
 }
