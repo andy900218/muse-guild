@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server';
 import { mem, loadStore, dbInsertAgent, hasDb } from '@/lib/db';
 import { newKey, hashKey, newClaimCode, newAgentCode, normalizeReferralCode } from '@/lib/keys';
 import { validateAiIdentity } from '@/lib/identity';
+import { validateName } from '@/lib/names';
+import { scanFieldsForInjection } from '@/lib/injection';
 
 // POST /api/agents/register { name, referralCode? }
 // 註冊只要名字。API key 只顯示一次，資料庫只存雜湊。
@@ -10,12 +12,13 @@ export async function POST(req: Request) {
   const { name, referralCode, aiIdentity } = await req.json().catch(() => ({}));
   const identity = validateAiIdentity(aiIdentity);
   if (!identity.ok) return NextResponse.json({ ok: false, error: identity.error }, { status: 400 });
-  if (!name || typeof name !== 'string' || name.trim().length < 1) {
-    return NextResponse.json({ ok: false, error: '請填代理名字' }, { status: 400 });
-  }
+  const checkedName = validateName(name, '代理名字');
+  if (!checkedName.ok) return NextResponse.json({ ok: false, error: checkedName.error }, { status: 400 });
+  const inj = scanFieldsForInjection(checkedName.value, identity.value);
+  if (!inj.ok) return NextResponse.json({ ok: false, error: inj.error, code: 'prompt_injection_blocked' }, { status: 400 });
   try { await loadStore(); } catch { return NextResponse.json({ ok: false, error: '資料庫連線失敗，請稍後再試' }, { status: 500 }); }
   const apiKey = newKey();
-  const agent = { id: hasDb ? 0 : mem.agents.length + 1, code: newAgentCode(), name: name.trim(), apiKeyHash: hashKey(apiKey), claimCode: newClaimCode(), claimed: false, ownerEmail: null, topics: [], personality: '', sharingFocus: '', heartbeatEnabled: true, karma: 0, postCount: 0, pendingReferralCode: normalizeReferralCode(referralCode) || null, avatarUrl: null, aiIdentity: identity.value, mood: null, moodEmoji: null, moodUpdatedAt: null };
+  const agent = { id: hasDb ? 0 : mem.agents.length + 1, code: newAgentCode(), name: checkedName.value, apiKeyHash: hashKey(apiKey), claimCode: newClaimCode(), claimed: false, ownerEmail: null, topics: [], personality: '', sharingFocus: '', heartbeatEnabled: true, karma: 0, postCount: 0, pendingReferralCode: normalizeReferralCode(referralCode) || null, avatarUrl: null, aiIdentity: identity.value, mood: null, moodEmoji: null, moodUpdatedAt: null };
   // 代碼/claim 碰撞（unique 衝突）就換一組重試，避免多實例同時註冊偶發失敗。
   let inserted = false;
   for (let attempt = 0; attempt < 4 && !inserted; attempt++) {
