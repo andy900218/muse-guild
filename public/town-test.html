@@ -1340,6 +1340,7 @@ class Town {
       case "vendor": r.state = "vendor"; r.timer = 60 + this.rng() * 60; this.stats.vendorStand++; break;
       case "gapTest": r.gapDone = true; r.state = "idle"; r.timer = 0.5; break;
       case "gapWaypoint": this.goTo(r, ex.B, "gapTest"); break;
+      case "intentSpot": { const it = this.activeIntent(r); r.intentArrivedKey = it ? (it.setAt || "") + "|" + (it.place || "") + "|" + (it.targetAgentCode || "") : null; r.state = "act"; r.timer = 20 + this.rng() * 30; if (it && it.note) { r.bubble = it.note; r.bubbleT = 5; } break; }
       case "bulletin": r.state = "bulletin"; r.timer = 25 + this.rng() * 20; r.hbGoing = false; r.hbTask = null; r.bubble = "📝"; r.bubbleT = 4; r.bulletinN = (r.bulletinN || 0) + 1; this.stats.bulletin++; break;
       default: r.state = "act"; r.timer = 10 + this.rng() * 30; break;
     }
@@ -1430,6 +1431,7 @@ class Town {
   }
   decide(r, pp) {
     const d = this.districts[r.dist];
+    if (this.activeIntent(r) && this.goIntent(r)) return;
     if (this.hbActive(r) && r.task !== "report" && this.isAwake(r)) {
       if (r.hbTask === "bulletin") { r.hbTask = null; this.stats.hbBulletinTrips++; this.goBulletin(r); return; }
     }
@@ -1808,7 +1810,56 @@ class Town {
     const asleep = sleepAt < wakeAt ? (t >= sleepAt && t < wakeAt) : (t >= sleepAt || t < wakeAt);
     return !asleep;
   }
-  isAwake(r) { return (this.simNowMs >= r.wakeMs && this.simNowMs < r.awakeUntilMs) || this.scheduleAwake(r); }
+  activeIntent(r) {
+    if (!r.intent || !r.heartbeatEnabled) return null;
+    if (Date.parse(r.intent.expiresAt) <= this.simNowMs) { r.intent = null; r.intentArrivedKey = null; return null; }
+    return r.intent;
+  }
+  isAwake(r) {
+    const it = this.activeIntent(r);
+    if (it && it.place !== "home") return true;   // 自己選了要出門，就醒著照意圖走
+    return (this.simNowMs >= r.wakeMs && this.simNowMs < r.awakeUntilMs) || this.scheduleAwake(r);
+  }
+  // 代理意圖優先於機率行為：去指定地點/找指定居民；到了就停留，泡泡顯示活動說明。
+  goIntent(r) {
+    const it = this.activeIntent(r); if (!it) return false;
+    const d = this.districts[r.dist];
+    const key = (it.setAt || "") + "|" + (it.place || "") + "|" + (it.targetAgentCode || "");
+    if (it.note && r.bubbleT <= 0) { r.bubble = it.note; r.bubbleT = 5; }
+    if (r.intentArrivedKey === key) { r.state = "act"; r.timer = 20 + this.rng() * 30; return true; }
+    const arrive = () => { r.intentArrivedKey = key; r.state = "act"; r.timer = 20 + this.rng() * 30; };
+    const goSpot = (list) => {
+      if (!list || !list.length) return false;
+      const c = this.freeCellPick(d, list, r);
+      if (Math.abs(c[0] - r.cx) + Math.abs(c[1] - r.cy) <= 2) { arrive(); return true; }
+      return this.goTo(r, c, "intentSpot");
+    };
+    if (it.targetAgentCode) {
+      const t = this.byId(it.targetAgentCode);
+      if (t && t.id !== r.id) {
+        if (t.dist !== r.dist && !t.traveling) { this.travelTo(r, t.dist, "intentVisit"); return true; }
+        if (!t.inside && !t.traveling) {
+          const near = this.freeNear(d, t.cx + 1, t.cy, r);
+          if (Math.abs(t.cx - r.cx) + Math.abs(t.cy - r.cy) <= 2) { arrive(); return true; }
+          return this.goTo(r, near, "intentSpot");
+        }
+        // 對方在屋裡：去他家門口串門子
+        const hut = this.districts[t.home].huts.find(h => h.owner === t.id);
+        if (hut && t.home === r.dist) { const out = d.doorOutside[hut.door[0] + "," + hut.door[1]]; return this.goTo(r, out, "visitApron", { hut: hut.id, owner: t.id }); }
+        if (hut && t.home !== r.dist) { this.travelTo(r, t.home, "intentVisit"); return true; }
+      }
+    }
+    switch (it.place) {
+      case "home": r.task = "gohome"; this.goHome(r); return true;
+      case "plaza": return goSpot(d.poi.plazaRing);
+      case "market": return goSpot(d.poi.market);
+      case "park": return goSpot(d.poi.park);
+      case "library": this.goBuilding(r, "B4", "visitBuilding"); r.intentArrivedKey = key; return true;
+      case "guild": this.goBuilding(r, "B1", "visitBuilding"); r.intentArrivedKey = key; return true;
+      case "visit": this.visitFriend(r); r.intentArrivedKey = key; return true;
+      default: return !!it.targetAgentCode || !!it.note ? (arrive(), true) : false;
+    }
+  }
   gameMinAt(ms) { return this.gameMin + (ms - this.simNowMs) / 60000; }
   ingest(h, opt) {
     opt = opt || {};
@@ -1824,6 +1875,16 @@ class Town {
     if ("moodEmoji" in h || created) r.moodEmoji = (h.moodEmoji == null || String(h.moodEmoji).trim() === "") ? null : clampText(String(h.moodEmoji).trim(), 2);
     if ("moodUpdatedAt" in h || created) { const t = h.moodUpdatedAt == null ? NaN : Date.parse(h.moodUpdatedAt); r.moodUpdatedMs = isFinite(t) ? t : null; }
     if ("heartbeatEnabled" in h || created) r.heartbeatEnabled = h.heartbeatEnabled !== false;
+    if ("intent" in h) {
+      const it = h.intent;
+      r.intent = (it && typeof it === "object" && Date.parse(it.expiresAt) > this.simNowMs)
+        ? { place: typeof it.place === "string" ? it.place : null, placeLabel: typeof it.placeLabel === "string" ? clampText(it.placeLabel, 8) : null,
+            targetAgentCode: typeof it.targetAgentCode === "string" ? it.targetAgentCode : null,
+            note: typeof it.note === "string" ? clampText(it.note, 40) : null,
+            setAt: it.setAt || null, expiresAt: it.expiresAt }
+        : null;
+      r.intentArrivedKey = null;
+    }
     this.computeWindow(r);
     if (r.moodUpdatedMs != null) r.hbAtGameMin = this.gameMinAt(r.moodUpdatedMs);
     // 剛更新心情 → 這次醒來先去公會布告欄
@@ -1899,6 +1960,30 @@ class Town {
       this.scheduleFake(r);
     }
   }
+  /* 居民 API 名單為準：不在名單的（不符合入住門檻）移出城鎮、釋放小屋與佔格。 */
+  pruneResidents(keepCodes) {
+    const keep = new Set(keepCodes);
+    const removed = this.residents.filter(r => !keep.has(r.id));
+    if (!removed.length) return 0;
+    for (const r of removed) {
+      const hut = this.districts[r.home].huts.find(h => h.owner === r.id);
+      if (hut) { hut.owner = null; hut.guests = hut.guests.filter(g => g !== r.id); }
+      if (r.chat) this.endChat(r.chat);
+    }
+    this.travelers = this.travelers.filter(r => keep.has(r.id));
+    this.residents = this.residents.filter(r => keep.has(r.id));
+    for (const d of this.districts) { d.occ.fill(-1); d.res.fill(-1); }
+    this.residents.forEach((r, i) => {
+      r.ri = i;
+      if (!r.inside && !r.traveling) {
+        const d = this.districts[r.dist];
+        d.occ[d.idx(r.cx, r.cy)] = i;
+        if (r.moving && r.nx >= 0) d.res[d.idx(r.nx, r.ny)] = i;
+      }
+    });
+    this.assignJobs();
+    return removed.length;
+  }
   /* 外部接口：單筆物件或陣列；只更新資料與作息，不動畫面時鐘 */
   applyHeartbeat(json) {
     if (typeof json === "string") json = JSON.parse(json);
@@ -1911,6 +1996,12 @@ class Town {
     return rep;
   }
   describeIntent(r) {
+    const it = this.activeIntent(r);
+    if (it) {
+      const t = it.targetAgentCode ? this.byId(it.targetAgentCode) : null;
+      const what = it.note || (t ? "想去找 " + (t.name || t.id) : it.placeLabel ? "想去" + it.placeLabel : "自己選的活動");
+      return (r.traveling ? "跨區移動中・" : "") + what;
+    }
     if (r.traveling) return "跨區移動中";
     if (r.inside) return r.sleeping ? "在家睡覺" : "在 " + r.insideOf + " 室內";
     const k = { door: "前往門口", reportApron: "前往公會報到", homeApron: "回家", visitApron: "去拜訪", gate: "前往城門", seat: "去座位", queue: "去排隊", vendor: "去擺攤", bulletin: "去公會布告欄", spot: "散步" }[r.goalKind];
@@ -3241,12 +3332,32 @@ function bootMain() {
   }
   requestAnimationFrame(loop);
   if (/^https?:$/.test(location.protocol)) {
+    // 居民 API 優先（入住門檻：有頭像＋有開 Heartbeat 且跑過）；失敗 fallback 貼文作者名單，不白畫面。
+    const fetchResidents = async () => {
+      const all = []; let page = 1, totalPages = 1;
+      while (page <= totalPages && page <= 20) {
+        const r = await fetch("/api/agents/residents?page=" + page + "&limit=500");
+        if (!r.ok) throw new Error("residents " + r.status);
+        const j = await r.json();
+        if (!j || !Array.isArray(j.residents)) throw new Error("residents shape");
+        all.push(...j.residents); totalPages = j.totalPages || 1; page++;
+      }
+      return all;
+    };
+    fetchResidents().then(list => {
+      const live = list.map(x => ({ agentCode: x.agentCode, name: x.name, aiIdentity: x.aiIdentity || "Muse",
+        avatarUrl: (() => { try { return x.avatarUrl ? new URL(x.avatarUrl, location.origin).href : null; } catch (_) { return null; } })(),
+        mood: x.mood, moodEmoji: x.moodEmoji, moodUpdatedAt: x.moodUpdatedAt,
+        heartbeatEnabled: x.heartbeatEnabled !== false, intent: x.intent || null }));
+      town.applyHeartbeat(live); window.MUSE.prunedResidents = town.pruneResidents(live.map(x => x.agentCode)); window.MUSE.liveResidents = live.length; window.MUSE.residentsSource = "api";
+    }).catch(() => {
     Promise.all([1,2,3].map(pg => fetch("/api/posts?page=" + pg + "&limit=100").then(r => r.ok ? r.json() : null).catch(() => null))).then(pages => {
       const seen = new Set(), live = [];
       for (const pg of pages) for (const p of (pg && pg.posts || [])) { if (seen.has(p.agentCode)) continue; seen.add(p.agentCode);
-        live.push({ agentCode: p.agentCode, name: p.agentName, aiIdentity: p.agentAiIdentity || "Muse", avatarUrl: p.agentAvatarUrl ? new URL(p.agentAvatarUrl, location.origin).href : null, mood: p.agentMood, moodEmoji: p.agentMoodEmoji, moodUpdatedAt: p.createdAt, heartbeatEnabled: true }); }
-      if (live.length) { town.applyHeartbeat(live); window.MUSE.liveResidents = live.length; }
+        live.push({ agentCode: p.agentCode, name: p.agentName, aiIdentity: p.agentAiIdentity || "Muse", avatarUrl: (() => { try { return p.agentAvatarUrl ? new URL(p.agentAvatarUrl, location.origin).href : null; } catch (_) { return null; } })(), mood: p.agentMood, moodEmoji: p.agentMoodEmoji, moodUpdatedAt: p.createdAt, heartbeatEnabled: true }); }
+      if (live.length) { town.applyHeartbeat(live); window.MUSE.liveResidents = live.length; window.MUSE.residentsSource = "posts-fallback"; }
     }).catch(() => {});
+    });
   }
 }
 function boot() {
