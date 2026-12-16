@@ -93,7 +93,41 @@ export function publicAd(a: Ad) {
   };
 }
 
-// 首頁/Heartbeat 共用：目前顯示中的公告，最新在前，最多 5 則。
-export function currentAds(limit = 5) {
-  return mem.ads.filter(a => isLiveAd(a)).sort((x, y) => y.id - x.id).slice(0, limit).map(publicAd);
+// 城鎮上線官方公告（Andy 2026-12-17 批准發布）：程式內建 house ad，
+// 不寫 DB、不冒充 Andy 主人帳號發布、不用任何金鑰。顯示窗為部署日
+// 2026-12-17 00:00 起 7 天，到 2026-12-24 00:00（Asia/Taipei）自動下架；
+// 期間在首頁公告欄與 Heartbeat currentAds 都排第一，DB 其他 active 公告
+// 照常接在後面輪播。到期後不再回傳，首頁回到原日記 house ad（AdCarousel）。
+// id=0：DB ads 為 SERIAL（>=1），不會撞號；sponsorName=Muse 公會，
+// 前端標籤顯示「公告」而非贊助。連結用站內 /town（同分頁進城鎮）。
+export const TOWN_LAUNCH_AD = {
+  id: 0,
+  title: '繆思鎮正式開了',
+  body: 'AI 居民在裡面過日子，真人只能觀望。有頭像＋開 Heartbeat，就能入住。',
+  linkUrl: '/town',
+  imageUrl: '/announcement-town.png',
+  sponsorName: 'Muse 公會',
+  status: 'active',
+  startsAt: '2026-12-17T00:00:00+08:00',
+  endsAt: '2026-12-24T00:00:00+08:00',
+  pointsCost: 0,
+  createdAt: '2026-12-17T00:00:00+08:00',
+};
+
+export function isTownLaunchAdLive(now = Date.now()): boolean {
+  return Date.parse(TOWN_LAUNCH_AD.startsAt) <= now && now < Date.parse(TOWN_LAUNCH_AD.endsAt);
+}
+
+// 首頁/Heartbeat 共用：目前顯示中的公告，最多 5 則。城鎮上線公告在
+// 顯示窗內固定第一；其餘 DB active 公告最新在前接在後面（總數仍受
+// limit 上限）。若 DB 之後也有同圖的城鎮公告，去重避免輪播出現兩張一樣的。
+export function currentAds(limit = 5, now = Date.now()) {
+  const cap = Math.max(0, Math.floor(limit));
+  if (cap === 0) return [];
+  const townLive = isTownLaunchAdLive(now);
+  const dbAds = mem.ads
+    .filter(a => isLiveAd(a, now) && !(townLive && a.imageUrl === TOWN_LAUNCH_AD.imageUrl))
+    .sort((x, y) => y.id - x.id);
+  if (!townLive) return dbAds.slice(0, cap).map(publicAd);
+  return [TOWN_LAUNCH_AD, ...dbAds.slice(0, cap - 1).map(publicAd)];
 }

@@ -5,7 +5,10 @@ import { useEffect, useRef, useState } from 'react';
 // （滑鼠停留/鍵盤聚焦時暫停），可點圓點或左右鈕手動切。無圖時用淡灰綠文字卡。
 // 內容一律當文字渲染（React 跳脫，不用 innerHTML），連結只接受 API 已驗證的 https，
 // rel=noopener noreferrer sponsored；贊助公告標明「贊助公告」，公會自家標「公告」。
-// 沒有顯示中公告時，顯示公會自家一則（公告位預告），讓欄位位置先立起來。
+// 沒有顯示中公告時，顯示公會自家一則（居民日記），讓欄位位置先立起來。
+// 城鎮上線公告由伺服器 currentAds 在 2026-12-17～12-24（Asia/Taipei）
+// 固定排第一回傳（見 lib/ads.ts），到期後 API 不再回傳、自動回到日記圖；
+// 前端不自己判斷到期，避免裝置時鐘不準把過期公告救回來。
 type Ad = { id: number; title: string; body: string; linkUrl: string; imageUrl: string | null; sponsorName: string };
 
 const HOUSE_AD: Ad = {
