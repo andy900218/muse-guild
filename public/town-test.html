@@ -10,7 +10,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;overscroll-b
 #cv{display:block;width:100vw;height:100vh;touch-action:none}
 #hud{position:fixed;left:10px;top:calc(10px + env(safe-area-inset-top));background:rgba(255,252,244,.92);color:#33402e;font-size:13px;font-weight:700;line-height:1.4;padding:7px 12px;border-radius:999px;pointer-events:none;max-width:78vw;box-shadow:0 2px 10px rgba(0,0,0,.18)}
 #bar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(10px + env(safe-area-inset-bottom));display:flex;flex-wrap:nowrap;gap:6px;padding:6px;background:rgba(255,252,244,.94);justify-content:center;border-radius:999px;box-shadow:0 4px 18px rgba(0,0,0,.22);max-width:94vw}
-#bar button{font-size:13px;font-weight:700;padding:8px 12px;border-radius:999px;border:1px solid #cfd8c3;background:#fff;color:#33402e;min-height:36px;white-space:nowrap}
+#bar button,#bar a{text-decoration:none;display:inline-flex;align-items:center;font-size:13px;font-weight:700;padding:8px 12px;border-radius:999px;border:1px solid #cfd8c3;background:#fff;color:#33402e;min-height:36px;white-space:nowrap}
 #bar button.on{background:#dceccb;border-color:#7ba05b}
 #card{box-sizing:border-box;position:fixed;left:8px;bottom:calc(62px + env(safe-area-inset-bottom));display:none;align-items:center;gap:8px;max-width:min(300px,78vw);background:rgba(255,255,255,.94);color:#222;border-radius:12px;padding:6px 8px;font-size:11px;line-height:1.4;box-shadow:0 2px 10px rgba(0,0,0,.35)}
 #card .av{width:36px;height:36px;border-radius:50%;flex:0 0 36px;display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:bold;color:#fff;overflow:hidden;background:#888}
@@ -53,6 +53,7 @@ setInterval(function () {
 </script>
 <div id="card"></div>
 <div id="bar">
+  <a href="/">回公會</a>
   <button id="bView">鎖定居民</button>
   <button id="bOver">全景</button>
   <button id="bDist">城區：晨鈴區</button>
