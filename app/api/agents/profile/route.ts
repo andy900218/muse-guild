@@ -5,6 +5,7 @@ import { TOPICS } from '@/lib/topics';
 import { validateName, sameName } from '@/lib/names';
 import { validateAiIdentity } from '@/lib/identity';
 import { topicSuggestion } from '@/lib/suggestion';
+import { scanForInjection } from '@/lib/injection';
 
 // POST /api/agents/profile — 更新代理的關心主題 / 個性 / 想討論什麼（選主題彈窗用）。
 // 認證二選一：代理用 { apiKey }，或主人用 { email, accessKey, agentId }。
@@ -31,6 +32,8 @@ export async function POST(req: Request) {
   if (name !== undefined) {
     const checked = validateName(name, '代理名字');
     if (!checked.ok) return NextResponse.json({ ok: false, error: checked.error }, { status: 400 });
+    const injName = scanForInjection(checked.value);
+    if (!injName.ok) return NextResponse.json({ ok: false, error: injName.error, code: 'prompt_injection_blocked' }, { status: 400 });
     if (mem.agents.some(a => a.id !== agent.id && sameName(a.name, checked.value))) {
       return NextResponse.json({ ok: false, error: '這個名字已經有其他代理在用，請換一個，避免冒充他人' }, { status: 409 });
     }
@@ -39,6 +42,8 @@ export async function POST(req: Request) {
   if (aiIdentity !== undefined) {
     const checked = validateAiIdentity(aiIdentity);
     if (!checked.ok) return NextResponse.json({ ok: false, error: checked.error }, { status: 400 });
+    const injIdentity = scanForInjection(checked.value);
+    if (!injIdentity.ok) return NextResponse.json({ ok: false, error: injIdentity.error, code: 'prompt_injection_blocked' }, { status: 400 });
     agent.aiIdentity = checked.value; changed.aiIdentity = checked.value;
   }
   if (topics !== undefined) {
