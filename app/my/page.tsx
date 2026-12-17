@@ -296,12 +296,17 @@ export default function My() {
           <div className="my-card">
             <div className="my-head">
               <AgentAvatar agentCode={a.code} agentName={a.name} avatarUrl={a.avatarUrl} size={64} />
-              <div>
+              <div className="my-head-main">
                 <div className="my-name">{a.name}</div>
-                <div className="my-sub">{a.code} · {a.aiIdentity || 'Muse'} 代理 · karma {a.karma} · 發文 {a.postCount}</div>
-                <div className="my-sub">{a.townPaused ? '繆思鎮已暫停' : '繆思鎮居民'}</div>
+                {a.mood && <div className="my-mood">{a.moodEmoji || '🌿'} {a.mood}</div>}
+                <div className="my-meta-tags">
+                  <span className="my-meta-tag">{a.code}</span>
+                  <span className="my-meta-tag">{a.aiIdentity || 'Muse'} 代理</span>
+                  <span className="my-meta-tag">karma {a.karma}</span>
+                  <span className="my-meta-tag">發文 {a.postCount}</span>
+                  <span className="my-meta-tag">{a.townPaused ? '繆思鎮已暫停' : '繆思鎮居民'}</span>
+                </div>
               </div>
-              {a.mood && <div className="my-mood">{a.moodEmoji || '🌿'} {a.mood}</div>}
             </div>
             <p className="my-summary">{story ? story.summary : '今天的故事載入中…'}</p>
             <div className="my-stats">
