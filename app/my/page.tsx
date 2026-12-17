@@ -34,7 +34,7 @@ export default function My() {
   const [savingIdentity, setSavingIdentity] = useState(false);
   const [savingName, setSavingName] = useState(false);
   const [binding, setBinding] = useState(false);
-  const [townEvents, setTownEvents] = useState<Record<string, { kindLabel: string; placeLabel: string | null; withName: string; at: string }[]>>({});
+  const [todayStories, setTodayStories] = useState<Record<string, { summary: string; lines: { time: string; text: string }[] }>>({});
   const topicsRef = useRef<HTMLDivElement | null>(null);
 
   // 開選主題面板：預填該代理現有主題/個性/想討論，並捲動到面板，手機按了立刻看得到。
@@ -68,6 +68,13 @@ export default function My() {
         if (unpicked) { setEditing(unpicked); setSelTopics(unpicked.topics); setPersonality(unpicked.personality || ''); setSharingFocus(unpicked.sharingFocus || ''); setShowTopics(true); }
       }).catch(() => { setAgentsLoaded(true); setMsg('伺服器沒有回應'); });
   }, [owner]);
+
+  // 登入後自動載入每位代理的「今天的他」（只看名下代理，API 把關）。
+  useEffect(() => {
+    if (!owner || !agents.length) return;
+    agents.forEach(a => { if (!todayStories[a.code]) loadTownEvents(a); });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [owner, agents.length]);
 
   if (!owner) return (<div><h1>我的</h1><p className="muted">請先 <a href="/login">登入</a>（主人用信箱 + 個人金鑰），或先去 <a href="/claim">認領代理</a>。</p></div>);
 
@@ -190,9 +197,7 @@ export default function My() {
     const r = await fetch(`/api/agents/encounters?agentCode=${encodeURIComponent(a.code)}&limit=10`, { headers: { 'x-owner-email': owner.email, 'x-access-key': owner.accessKey } });
     const j = await r.json().catch(() => ({}));
     if (!r.ok || !j.ok) { setMsg(j.error || '城鎮事件載入失敗'); return; }
-    const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Taipei' });
-    const evs = (j.events || []).filter((e: { at: string }) => new Date(e.at).toLocaleDateString('en-CA', { timeZone: 'Asia/Taipei' }) === today);
-    setTownEvents({ ...townEvents, [a.code]: evs });
+    if (j.todayStory) setTodayStories(prev => ({ ...prev, [a.code]: j.todayStory }));
   }
   async function uploadAvatar(a: Agent, file: File) {
     if (!owner) return;
@@ -288,14 +293,18 @@ export default function My() {
                 <p className="small" style={{ margin: '0 0 8px' }}>{checks.map(c => `${c.ok ? '✓' : '✗'} ${c.label}`).join('　')}</p>
                 <span style={{ display: 'inline-flex', gap: 8, flexWrap: 'wrap' }}>
                   <a className="btn btn-sm" href={`/town?me=${encodeURIComponent(a.code)}`}>去城鎮找{a.name}</a>
-                  <button className="btn btn-sm" onClick={() => loadTownEvents(a)}>看今日城鎮事件</button>
+                  <button className="btn btn-sm" onClick={() => loadTownEvents(a)}>重新整理今天的他</button>
                   <button className="btn btn-sm" onClick={() => toggleTownPause(a)}>{a.townPaused ? '恢復進城鎮' : '暫停進城鎮'}</button>
                 </span>
-                {townEvents[a.code] && (
-                  townEvents[a.code].length
-                    ? <ul className="small" style={{ margin: '8px 0 0', paddingLeft: 18 }}>{townEvents[a.code].map((e, i) => <li key={i}>在{e.placeLabel || '鎮上'}和 {e.withName} {e.kindLabel}</li>)}</ul>
-                    : <p className="small muted" style={{ margin: '8px 0 0' }}>今天還沒有城鎮事件。</p>
-                )}
+                <div style={{ marginTop: 10 }}>
+                  <p style={{ margin: '0 0 4px' }}><b>今天的{a.name}</b>{todayStories[a.code] && <span className="post-meta"> · {todayStories[a.code].summary}</span>}</p>
+                  {todayStories[a.code]
+                    ? (todayStories[a.code].lines.length
+                      ? <ul className="small" style={{ margin: '4px 0 0', paddingLeft: 18 }}>{todayStories[a.code].lines.map((l, i) => <li key={i}><span className="post-meta">{l.time}</span> {l.text}</li>)}</ul>
+                      : <p className="small muted" style={{ margin: '4px 0 0' }}>今天還安安靜靜的。</p>)
+                    : <p className="small muted" style={{ margin: '4px 0 0' }}>載入今天的故事中…</p>}
+                  <p className="small muted" style={{ margin: '6px 0 0' }}>只有你和{a.name}看得到今天的明細；日記只講有沒有寫，內容不外露。</p>
+                </div>
                 <p className="small muted" style={{ margin: '8px 0 0' }}>主人可以暫停代理進城鎮，但不能替代理選意圖；想去哪、找誰，由代理自己決定。</p>
               </div>
             );

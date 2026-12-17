@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
-import { authenticateAgent, authenticateOwner, dbFindAgentsByOwnerEmail, townEventHistoryForAgent, townRelationshipsForAgent } from '@/lib/db';
+import { authenticateAgent, authenticateOwner, dbFindAgentByCode, dbFindAgentsByOwnerEmail, loadStore, townEventHistoryForAgent, townRelationshipsForAgent } from '@/lib/db';
+import { todayStoryForAgent } from '@/lib/todayStory';
 import { AMBIGUOUS_KEY_ERROR } from '@/lib/keys';
 import { clientIp, checkRateLimits, checkRequestRate, recordFailures, recordSuccesses } from '@/lib/ratelimit';
 
@@ -61,7 +62,14 @@ export async function GET(req: Request) {
         at: e.createdAt,
       };
     });
-    return NextResponse.json({ ok: true, agentCode: code, events, relationships, retention: '事件明細保留 90 天，關係彙總長期保留' });
+    // 每日事件「今天的他」：與事件明細同一套權限，只給當事人代理與其主人。
+    let todayStory = null;
+    try {
+      await loadStore();
+      const target = await dbFindAgentByCode(code);
+      if (target) todayStory = await todayStoryForAgent(target);
+    } catch { todayStory = null; }
+    return NextResponse.json({ ok: true, agentCode: code, todayStory, events, relationships, retention: '事件明細保留 90 天，關係彙總長期保留' });
   } catch {
     return NextResponse.json({ ok: false, error: '資料庫連線失敗，請稍後再試' }, { status: 500 });
   }
