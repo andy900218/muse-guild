@@ -1019,7 +1019,7 @@ const DESIGN = {
   awakeHours: 2.5, staleHours: 4, freshMin: 15, // Muse 07:54：醒來約 2.5 小時；超過 4 小時視為沒醒；15 分鐘內算「剛更新」                   // §8.3 旅途 30 遊戲分鐘
   startHour: 7,                        // §7.1 從 07:00 開始
   daySecPerHour: 700, nightSecPerHour: 300, // 修正 05:56：1 遊戲日＝現實 4 小時；夜 00–06 共 30 分鐘
-  walkSpeed: 2.0, strollSpeed: 1.4,     // §6.5 格／秒
+  walkSpeed: 1.15, strollSpeed: 0.85,   // 散步速度（格／秒）：居民是過日子不是趕路，太快看起來像瞬移
   cost: { grass: 1.3, queue: 4.0, occupied: 8 },
   jobs: [["guild", 3], ["vendor", 4], ["priest", 1], ["librarian", 1], ["cook", 2], ["crafter", 3], ["guard", 2]],
 };
@@ -1240,7 +1240,7 @@ class Town {
       inside: false, insideOf: null, sleeping: false, traveling: false,
       waitT: 0, blockCount: 0, blockedSince: -1, chat: null, chatCdUntil: -1, bubble: null, bubbleT: 0,
       wakeOff: (this.rng() - 0.5) * 1.0, goHomeOff: this.rng() * 1.0, phaseOff: (this.rng() - 0.5) * 0.5,
-      speed: DESIGN.walkSpeed, face: [0, 1], alpha: 1, label: null, task: null, lastSpot: null, actUntil: 0,
+      speed: DESIGN.walkSpeed * (0.92 + (hashStr(id) % 17) / 100), face: [0, 1], alpha: 0, fadeIn: true, label: null, task: null, lastSpot: null, actUntil: 0,
       gapDwell: 0, gapCur: -1, newcomer: true, visitTo: null, doorWait: 0, stuckTimer: 0, lastProgress: 0
     };
     // 出生在城門：城門格若被佔，找鄰近可走且沒人的格
@@ -1288,15 +1288,53 @@ class Town {
   stepRaw(dtReal) {
     // 高速時切成小步，避免一步跨太多
     const total = dtReal;
-    if (total > 0.1) { const n = Math.ceil(total / 0.1); for (let i = 0; i < n; i++) this.stepRaw(total / n); return; }
+    if (total > 0.05) { const n = Math.ceil(total / 0.05); for (let i = 0; i < n; i++) this.stepRaw(total / n); return; }
     const dt = total;
     this.simReal += dt;
     this.advanceClock(dt);
     this.pumpHeartbeats();
+    this.updateFades(dt);
     this.updateTravel(dt);
     for (const r of this.residents) this.updateResident(r, dt);
     this.moveAll(dt);
     this.checkAll();
+  }
+
+  /* ---- 淡入淡出：進場/回家/離開都不憑空出現消失 ---- */
+  updateFades(dt) {
+    let gone = null;
+    for (const r of this.residents) {
+      const target = (r.leaving || r.doorFade != null || r.gateFade != null) ? 0 : 1;
+      if (r.alpha == null) r.alpha = 1;
+      if (r.alpha !== target) {
+        const step = dt / 0.55;
+        r.alpha = target > r.alpha ? Math.min(target, r.alpha + step) : Math.max(target, r.alpha - step);
+      }
+      if (r.doorFade != null) { r.doorFade -= dt; if (r.doorFade <= 0) { const ex = r.doorEx; r.doorFade = null; r.doorEx = null; this.enterDoorNow(r, ex); } }
+      if (r.gateFade != null) { r.gateFade -= dt; if (r.gateFade <= 0) { const ex = r.gateEx; r.gateFade = null; r.gateEx = null; this.startTravelNow(r, ex); } }
+      if (r.leaving && r.alpha <= 0.02) (gone || (gone = [])).push(r);
+    }
+    if (gone) this.removeResidents(gone);
+  }
+  removeResidents(list) {
+    const ids = new Set(list.map(r => r.id));
+    for (const r of list) {
+      const hut = this.districts[r.home].huts.find(h => h.owner === r.id);
+      if (hut) { hut.owner = null; hut.guests = hut.guests.filter(g => g !== r.id); }
+      if (r.chat) this.endChat(r.chat);
+    }
+    this.travelers = this.travelers.filter(r => !ids.has(r.id));
+    this.residents = this.residents.filter(r => !ids.has(r.id));
+    for (const d of this.districts) { d.occ.fill(-1); d.res.fill(-1); }
+    this.residents.forEach((r, i) => {
+      r.ri = i;
+      if (!r.inside && !r.traveling) {
+        const d = this.districts[r.dist];
+        d.occ[d.idx(r.cx, r.cy)] = i;
+        if (r.moving && r.nx >= 0) d.res[d.idx(r.nx, r.ny)] = i;
+      }
+    });
+    this.assignJobs();
   }
 
   /* ---- 位置工具 ---- */
@@ -1354,6 +1392,10 @@ class Town {
     }
   }
   enterDoor(r, ex) {
+    if (r.doorFade == null && r.alpha > 0.05) { r.doorFade = 0.5; r.doorEx = ex; r.state = "doorIn"; return; }
+    this.enterDoorNow(r, ex);
+  }
+  enterDoorNow(r, ex) {
     const d = this.districts[r.dist];
     const i = d.idx(r.cx, r.cy);
     // 進門：從繪製清單移除、不參與佔格
@@ -1375,6 +1417,7 @@ class Town {
     const i = d.idx(door[0], door[1]);
     if (d.occ[i] >= 0 || d.res[i] >= 0) { r.timer = 0.5; return; }
     r.cx = door[0]; r.cy = door[1]; d.occ[i] = r.ri;
+    r.alpha = 0; // 從門口淡入走出來，不憑空出現
     r.inside = false; r.sleeping = false; r.state = "idle"; r.timer = 0.2;
     const after = r.afterInside; r.afterInside = null;
     if (after === "gohome_after_report") { r.task = "gohome_first"; }
@@ -1390,7 +1433,7 @@ class Town {
     return (p === "sleep" || p === "gohome" || p === "wake") ? "night" : p;   // 半夜醒來也照常活動（提燈）
   }
   updateResident(r, dt) {
-    if (r.traveling) return;
+    if (r.traveling || r.leaving || r.doorFade != null || r.gateFade != null) return;
     if (r.bubbleT > 0) { r.bubbleT -= dt; if (r.bubbleT <= 0) r.bubble = null; }
     const d = this.districts[r.dist];
     const pp = this.personalPeriod(r);
@@ -1423,9 +1466,18 @@ class Town {
   }
   pick(list) { return list[Math.floor(this.rng() * list.length)]; }
   freeCellPick(d, list, r) {
-    for (let k = 0; k < 6; k++) { const c = this.pick(list); if (!c) break; const i = d.idx(c[0], c[1]); if ((d.occ[i] < 0 || d.occ[i] === r.ri) && d.res[i] < 0) return c; }
-    // 附近找
-    for (const c of list) { const i = d.idx(c[0], c[1]); if (d.occ[i] < 0 && d.res[i] < 0) return c; }
+    const free = (c) => { const i = d.idx(c[0], c[1]); return (d.occ[i] < 0 || d.occ[i] === r.ri) && d.res[i] < 0; };
+    const spaced = (c) => { // 鄰格也沒人，站得開、不擠成一團
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        if (!dx && !dy) continue; const x = c[0] + dx, y = c[1] + dy;
+        if (x < 0 || y < 0 || x >= d.W || y >= d.H) continue;
+        const o = d.occ[d.idx(x, y)]; if (o >= 0 && o !== r.ri) return false;
+      } return true;
+    };
+    for (let k = 0; k < 10; k++) { const c = this.pick(list); if (c && free(c) && spaced(c)) return c; }
+    for (const c of list) if (free(c) && spaced(c)) return c;
+    for (let k = 0; k < 6; k++) { const c = this.pick(list); if (c && free(c)) return c; }
+    for (const c of list) if (free(c)) return c;
     return this.pick(list);
   }
   buildingDoorTarget(d, bid, r) {
@@ -1565,6 +1617,10 @@ class Town {
     this.goTo(r, g, "gate", { target, purpose });
   }
   startTravel(r, ex) {
+    if (r.gateFade == null && r.alpha > 0.05) { r.gateFade = 0.5; r.gateEx = ex; r.state = "gateOut"; return; }
+    this.startTravelNow(r, ex);
+  }
+  startTravelNow(r, ex) {
     const d = this.districts[r.dist];
     this.releaseAll(d, r);
     r.traveling = true; r.state = "travel"; r.travelFrom = r.dist; r.travelTo = ex.target; r.travelPurpose = ex.purpose;
@@ -1586,7 +1642,7 @@ class Town {
       if (present >= DESIGN.presentCap && r.travelTo !== r.home) { r.travelLeft = 5; continue; }
       const gate = td.poi.gates[Math.floor(this.rng() * td.poi.gates.length)];
       const spot = this.freeNear(td, gate[0], gate[1], r);
-      r.dist = r.travelTo; r.cx = spot[0]; r.cy = spot[1]; r.moving = false; r.traveling = false; r.travelLastGM = undefined;
+      r.dist = r.travelTo; r.cx = spot[0]; r.cy = spot[1]; r.moving = false; r.traveling = false; r.travelLastGM = undefined; r.alpha = 0; // 在對方城門淡入
       td.occ[td.idx(r.cx, r.cy)] = r.ri;
       this.travelers.splice(i, 1);
       r.state = "idle"; r.timer = 0.5;
@@ -1689,13 +1745,7 @@ class Town {
       this.stats.waits++;
       if (r.blockedSince < 0) r.blockedSince = this.simReal;
       const other = this.residents[blockedBy];
-      if (r.blockCount >= 3 && d.pass[ni] === 1 && (occBy < 0 || (other && other.moving))) {
-        this.stats.passThrough++;
-        r.moving = true; r.nx = nx; r.ny = ny; r.prog = 0; r.passThru = true; r.blockCount = 0;
-        r.face = [dx, dy];
-        return;
-      }
-      if (r.blockCount >= 4) { r.blockCount = 0; this.replan(r); return; }
+      if (r.blockCount >= 4) { r.blockCount = 0; this.replan(r); return; } // 不穿人：等一下或繞路，保持間距
       r.waitT = 0.3 + this.rng() * 0.5;
       return;
     }
@@ -1727,27 +1777,37 @@ class Town {
     this.stats.overlapUnresolved = (this.stats.overlapUnresolved || 0) + 1;
   }
   advanceMove(r, dt) {
-    const d = this.districts[r.dist];
-    const diag = r.nx !== r.cx && r.ny !== r.cy;
-    const sp = (r.goalKind === "spot" ? DESIGN.strollSpeed : r.speed) / (diag ? 1.4142 : 1);
-    r.prog += sp * dt;
-    if (r.prog < 1) return;
-    const oi = d.idx(r.cx, r.cy);
-    if (d.occ[oi] === r.ri) d.occ[oi] = this.whoStands(d, r.cx, r.cy, r.ri);
-    const ni = d.idx(r.nx, r.ny);
-    if (d.res[ni] === r.ri) d.res[ni] = -1;
-    const ox = r.cx, oy = r.cy;
-    r.cx = r.nx; r.cy = r.ny; r.moving = false; r.nx = -1; r.ny = -1; r.prog = 0;
-    const other = d.occ[ni];
-    if (other < 0 || other === r.ri) d.occ[ni] = r.ri;
-    else { const o = this.residents[other]; if (o.inside || o.traveling || o.dist !== r.dist || o.cx !== r.cx || o.cy !== r.cy) d.occ[ni] = r.ri; }
-    this.separate(r);
-    if (r.moving) return;
-    if (r.pendingGoal) { const pg = r.pendingGoal; r.pendingGoal = null; r.pi++; this.goTo(r, pg.cell, pg.kind, pg.extra); return; }
-    if (r.sideMove) { r.sideMove = false; if (r.state === "walk" && r.goal) { this.replan(r); } else { r.timer = Math.max(r.timer, 0.3); } return; }
-    r.blockedSince = -1;
-    r.pi++;
-    if (r.path && r.pi >= r.path.length) this.arrive(r);
+    let rem = dt;
+    for (let guard = 0; guard < 4 && rem > 0 && r.moving; guard++) {
+      const d = this.districts[r.dist];
+      const diag = r.nx !== r.cx && r.ny !== r.cy;
+      const base = (r.goalKind === "spot" ? DESIGN.strollSpeed : r.speed) / (diag ? 1.4142 : 1);
+      // 起步與到站前輕微緩速，轉向/停留不生硬；中段維持散步速度
+      const cellsLeft = r.path ? (r.path.length - r.pi) : 1;
+      const ease = Math.min(1, 0.55 + r.prog * 0.9, cellsLeft <= 1 ? 0.6 + (1 - r.prog) * 0.7 : 1);
+      const sp = base * Math.max(0.45, ease);
+      const need = (1 - r.prog) / sp;
+      if (rem < need) { r.prog += sp * rem; rem = 0; break; }
+      rem -= need; r.prog = 1;
+      const oi = d.idx(r.cx, r.cy);
+      if (d.occ[oi] === r.ri) d.occ[oi] = this.whoStands(d, r.cx, r.cy, r.ri);
+      const ni = d.idx(r.nx, r.ny);
+      if (d.res[ni] === r.ri) d.res[ni] = -1;
+      r.cx = r.nx; r.cy = r.ny; r.moving = false; r.nx = -1; r.ny = -1; r.prog = 0;
+      const other = d.occ[ni];
+      if (other < 0 || other === r.ri) d.occ[ni] = r.ri;
+      else { const o = this.residents[other]; if (o.inside || o.traveling || o.dist !== r.dist || o.cx !== r.cx || o.cy !== r.cy) d.occ[ni] = r.ri; }
+      this.separate(r);
+      if (r.moving) continue;
+      if (r.pendingGoal) { const pg = r.pendingGoal; r.pendingGoal = null; r.pi++; this.goTo(r, pg.cell, pg.kind, pg.extra); }
+      else if (r.sideMove) { r.sideMove = false; if (r.state === "walk" && r.goal) this.replan(r); else r.timer = Math.max(r.timer, 0.3); }
+      else {
+        r.blockedSince = -1; r.pi++;
+        if (r.path && r.pi >= r.path.length) this.arrive(r);
+      }
+      // 同一幀立刻踏出下一格，格與格之間不停頓、不跳位
+      if (rem > 0 && !r.moving && r.state === "walk" && r.path && r.pi < r.path.length && !(r.waitT > 0)) this.tryStep(r);
+    }
   }
 
   /* ---- 檢查 ---- */
@@ -1971,25 +2031,8 @@ class Town {
   /* 居民 API 名單為準：不在名單的（不符合入住門檻）移出城鎮、釋放小屋與佔格。 */
   pruneResidents(keepCodes) {
     const keep = new Set(keepCodes);
-    const removed = this.residents.filter(r => !keep.has(r.id));
-    if (!removed.length) return 0;
-    for (const r of removed) {
-      const hut = this.districts[r.home].huts.find(h => h.owner === r.id);
-      if (hut) { hut.owner = null; hut.guests = hut.guests.filter(g => g !== r.id); }
-      if (r.chat) this.endChat(r.chat);
-    }
-    this.travelers = this.travelers.filter(r => keep.has(r.id));
-    this.residents = this.residents.filter(r => keep.has(r.id));
-    for (const d of this.districts) { d.occ.fill(-1); d.res.fill(-1); }
-    this.residents.forEach((r, i) => {
-      r.ri = i;
-      if (!r.inside && !r.traveling) {
-        const d = this.districts[r.dist];
-        d.occ[d.idx(r.cx, r.cy)] = i;
-        if (r.moving && r.nx >= 0) d.res[d.idx(r.nx, r.ny)] = i;
-      }
-    });
-    this.assignJobs();
+    const removed = this.residents.filter(r => !keep.has(r.id) && !r.leaving);
+    for (const r of removed) { r.leaving = true; if (r.inside || r.traveling) r.alpha = Math.min(r.alpha == null ? 1 : r.alpha, 0.02); }
     return removed.length;
   }
   /* 外部接口：單筆物件或陣列；只更新資料與作息，不動畫面時鐘 */
@@ -1998,7 +2041,7 @@ class Town {
     const list = Array.isArray(json) ? json : (json && Array.isArray(json.residents) ? json.residents : (json ? [json] : []));
     const rep = { applied: [], invalid: 0, created: [], clockBefore: { ms: this.simNowMs, day: this.day, hour: +this.timeH.toFixed(3) } };
     const inv0 = this.stats.hbInvalid;
-    for (const h of list) { const res = this.ingest(h, { allowNew: true, kind: "api" }); if (!res) continue; rep.applied.push(res.ev); if (res.created) { rep.created.push(res.r.id); this.settleHome(res.r); } }
+    for (const h of list) { const res = this.ingest(h, { allowNew: true, kind: "api" }); if (!res) continue; rep.applied.push(res.ev); if (res.created) { rep.created.push(res.r.id); /* 新居民留在城門淡入、自己走進鎮，不瞬移 */ } }
     rep.invalid = this.stats.hbInvalid - inv0;
     rep.clockAfter = { ms: this.simNowMs, day: this.day, hour: +this.timeH.toFixed(3) };
     return rep;
@@ -2702,6 +2745,7 @@ function makeRenderer(canvas, town, opts) {
     for (const it of rs) {
       const r = it.r; const sx = (it.wx * FS + OX) / S, sy = (it.wy * FS + OY) / S;
       if (sx < -40 || sx > view.w + 40 || sy < UI_TOP - 10 || sy > view.h + 40) continue;
+      if ((r.alpha == null ? 1 : r.alpha) < 0.35) continue;
       const followed = cam.follow === r.id, me = r.id === meId;
       const recent = r.hbAtGameMin != null && r.hbAtGameMin >= recentCut;
       const pri = followed ? 5 : me ? 4 : recent ? 3 : r.chat ? 2 : 1;
@@ -2714,17 +2758,29 @@ function makeRenderer(canvas, town, opts) {
     else list = cands;
     list.sort((a, b) => b.pri - a.pri || a.sy - b.sy);
     stats.labels = 0; stats.labelsHidden = 0;
+    const crowd = list.length > 8;
     for (const c of list) {
       let text = c.r.name || c.r.id; if (text.length > 8) text = text.slice(0, 7) + "…"; if (cam.z < 0.9 && text.length > 5 && !c.followed && !c.me) text = text.slice(0, 4) + "…";
-      const lb = label(text, c.me ? "self" : "villager"); const x = Math.max(4, Math.min(view.w - 4 - lb.lw, c.sx - lb.lw / 2));
+      const lb = label(text, c.me ? "self" : "villager");
+      const sc = (crowd && !c.followed && !c.me) ? 0.85 : 1; // 人多時一般名字縮小，鎖定/自己優先原尺寸
+      const w = lb.lw * sc, h = lb.lh * sc;
       let rect = null;
-      for (let k = 0; k <= 2 && !rect; k++) {
-        const y1 = c.head - 3 - k * (lb.lh + 2); let rr = [x, y1 - lb.lh, x + lb.lw, y1];
-        if (rr[1] < UI_TOP) rr = [x, c.sy + 6, x + lb.lw, c.sy + 6 + lb.lh];
-        if (!tags.some(t => t[0] < rr[2] && t[2] > rr[0] && t[1] < rr[3] && t[3] > rr[1])) rect = rr;
+      const xOffs = [0, -0.55, 0.55, -1.1, 1.1];
+      outer: for (let k = 0; k <= 3; k++) {
+        for (const xo of xOffs) {
+          const x = Math.max(4, Math.min(view.w - 4 - w, c.sx - w / 2 + xo * w));
+          const y1 = c.head - 3 - k * (h + 2); let rr = [x, y1 - h, x + w, y1];
+          if (rr[1] < UI_TOP) rr = [x, c.sy + 6 + k * (h + 2), x + w, c.sy + 6 + k * (h + 2) + h];
+          if (!tags.some(t => t[0] < rr[2] && t[2] > rr[0] && t[1] < rr[3] && t[3] > rr[1])) { rect = rr; break outer; }
+        }
       }
       if (!rect) { stats.labelsHidden++; continue; }
-      rect.lb = lb; c.tag = rect; tags.push(rect); stats.labels++;
+      // 標籤位置平滑跟隨，不因換層/錯開而跳來跳去
+      const r0 = c.r;
+      if (r0._tagX == null || Math.abs(r0._tagX - rect[0]) > 90 || Math.abs(r0._tagY - rect[1]) > 90) { r0._tagX = rect[0]; r0._tagY = rect[1]; }
+      else { r0._tagX += (rect[0] - r0._tagX) * 0.35; r0._tagY += (rect[1] - r0._tagY) * 0.35; }
+      rect[2] += r0._tagX - rect[0]; rect[3] += r0._tagY - rect[1]; rect[0] = r0._tagX; rect[1] = r0._tagY;
+      rect.lb = lb; rect.sc = sc; c.tag = rect; tags.push(rect); stats.labels++;
     }
     const allMood = cam.z >= 1.4; stats.bubbles = 0;
     const OPTS = [[0, 0], [-1, 0], [1, 0], [0, 1], [-1, 1], [1, 1]];
@@ -2746,7 +2802,7 @@ function makeRenderer(canvas, town, opts) {
     }
     ctx.setTransform(S, 0, 0, S, 0, 0);
     const snap = (v) => Math.round(v * S) / S;
-    for (const t of tags) ctx.drawImage(t.lb, snap(t[0] - 3), snap(t[1] - 1), t.lb.lw + 6, t.lb.lh + 6);
+    for (const t of tags) { const sc = t.sc || 1; ctx.drawImage(t.lb, snap(t[0] - 3 * sc), snap(t[1] - 1 * sc), (t.lb.lw + 6) * sc, (t.lb.lh + 6) * sc); }
     for (const b of bubs) ctx.drawImage(b.bb, snap(b[0]), snap(b[1]), b.bb.bw, b.bb.bh);
     ctx.setTransform(1, 0, 0, 1, 0, 0); tick('labels'); if (PR) prof.frames = (prof.frames || 0) + 1;
   }
@@ -3327,7 +3383,7 @@ function bootMain() {
   function loop(now2) {
     requestAnimationFrame(loop);   // 先排下一幀：單幀出錯也不能讓小鎮凍結在綠底
     if (now2 - last < 33) return;  // 限 30fps：居民走動夠順，手機不全速重繪省電不卡
-    const dt = Math.min(0.1, (now2 - last) / 1000); last = now2;
+    const dt = Math.min(0.05, (now2 - last) / 1000); last = now2; // 卡頓時寧可慢一點，不要一步跳太遠
     try { town.step(dt); R.draw(); } catch (e) { if (!loop._err) { loop._err = 1; console.error(e); } }
     frames++; if (now2 - fpsT > 500) { fps = frames * 1000 / (now2 - fpsT); frames = 0; fpsT = now2; }
     if (now2 - hudT > 250) {
