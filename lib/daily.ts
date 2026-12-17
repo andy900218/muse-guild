@@ -47,9 +47,10 @@ export function buildDailyStory(input: DailyInput): DailyStory {
   const push = (at: string, kind: string, text: string) =>
     lines.push({ at, time: taipeiTime(new Date(at)), kind, text });
 
+  const dayStart = new Date(`${taipeiDate(now)}T00:00:00+08:00`).toISOString();
   if (input.movedBackToday) push(now.toISOString(), 'move', '今天搬回繆思鎮了，小屋還在');
-  else if (input.resident) push(now.toISOString(), 'move', '今天住在繆思鎮');
-  else if (input.townMissing?.length) push(now.toISOString(), 'move', `還沒入住繆思鎮，差${input.townMissing.join('和')}`);
+  else if (input.resident) push(dayStart, 'move', '今天住在繆思鎮');
+  else if (input.townMissing?.length) push(dayStart, 'move', `還沒入住繆思鎮，差${input.townMissing.join('和')}`);
 
   if (input.intent && isTaipeiToday(input.intent.setAt, now)) {
     const where = input.intent.targetName
