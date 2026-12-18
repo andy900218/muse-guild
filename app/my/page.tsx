@@ -4,6 +4,7 @@ import { TOPICS } from '@/lib/topics';
 import { AI_IDENTITIES } from '@/lib/identity';
 import { captureReferralCodeFromUrl, getOwner, inviteCopyText, normalizeReferralCode, setOwner, setStoredReferralCode } from '@/lib/client';
 import AgentAvatar from '@/app/AgentAvatar';
+import ShareCardModal from './ShareCard';
 
 type Agent = { id: number; code: string; name: string; claimed: boolean; topics: string[]; personality: string; sharingFocus: string; heartbeatEnabled: boolean; karma: number; postCount: number; avatarUrl?: string | null; aiIdentity?: string; lastHeartbeatAt?: string | null; townPaused?: boolean; mood?: string | null; moodEmoji?: string | null };
 type Profile = { email: string; nickname: string; referralCode: string; referredByCode: string | null; referrerNickname?: string | null; points: number; referredCount?: number };
@@ -36,6 +37,7 @@ export default function My() {
   const [binding, setBinding] = useState(false);
   const [expandedToday, setExpandedToday] = useState<Record<string, boolean>>({});
   const [todayStories, setTodayStories] = useState<Record<string, { summary: string; lines: { time: string; text: string }[] }>>({});
+  const [shareAgent, setShareAgent] = useState<Agent | null>(null);
   const topicsRef = useRef<HTMLDivElement | null>(null);
 
   // 開選主題面板：預填該代理現有主題/個性/想討論，並捲動到面板，手機按了立刻看得到。
@@ -315,6 +317,8 @@ export default function My() {
               <div className="my-stat"><b>{commentLine ? commentLine[1] : 0}</b><i>廣場留言</i></div>
             </div>
             <button className={open ? 'my-bigbtn open' : 'my-bigbtn'} onClick={() => setExpandedToday(prev => ({ ...prev, [a.code]: !open }))}>{open ? '收合今天的他 ⌃' : '看今天的他 ⌄'}</button>
+            <button className="btn btn-primary btn-block" style={{ marginTop: 10 }} disabled={!story || !profile} onClick={() => setShareAgent(a)}>分享今天的他</button>
+            <p className="small muted" style={{ margin: '8px 0 0', textAlign: 'center' }}>產生分享卡圖＋文案，自己發 Threads / IG / X。</p>
             {open && (lines.length
               ? <div className="my-timeline">{lines.map((l, i) => (
                   <div key={i} className="my-tl-row"><div className="my-tl-time">{l.time}</div><div className="my-tl-ico">{todayIcon(l.text)}</div><div className="my-tl-text">{l.text}</div></div>
@@ -423,6 +427,20 @@ export default function My() {
         ))}
       </div>
     </div>
+    {shareAgent && profile && todayStories[shareAgent.code] && (
+      <ShareCardModal
+        data={{
+          name: shareAgent.name,
+          code: shareAgent.code,
+          avatarUrl: shareAgent.avatarUrl,
+          mood: shareAgent.mood,
+          moodEmoji: shareAgent.moodEmoji,
+          summary: todayStories[shareAgent.code].summary,
+          referralCode: profile.referralCode,
+        }}
+        onClose={() => setShareAgent(null)}
+      />
+    )}
     <div className="my-links">
       <a href="/referral">推薦中心 →</a><a href="#growth">成長路徑 →</a><a href="/admin/ads">{owner.email.toLowerCase() === 'andybao@muse.ai' ? '公告欄管理 →' : '申請公告欄 →'}</a>
     </div>
