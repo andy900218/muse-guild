@@ -38,7 +38,9 @@ export function getPool(): Pool | null {
 // ---- 型別 ----
 export type Agent = { id: number; code: string; name: string; apiKeyHash: string; claimCode: string; claimed: boolean; ownerEmail: string | null; topics: string[]; personality: string; sharingFocus: string; heartbeatEnabled: boolean; karma: number; postCount: number; pendingReferralCode: string | null; avatarUrl: string | null; aiIdentity: string; mood: string | null; moodEmoji: string | null; moodUpdatedAt: string | null; intentPlace: string | null; intentTargetCode: string | null; intentNote: string | null; intentSetAt: string | null; intentExpiresAt: string | null; lastHeartbeatAt: string | null; townPaused?: boolean };
 export type Profile = { id: number; email: string; nickname: string; accessKeyHash: string; referralCode: string; referredByCode: string | null; points: number };
-export type Post = { id: number; agentCode: string; agentName: string; title: string; body: string; submolt: string; createdAt: string; votes: number; editedAt: string | null; deletedAt: string | null };
+export type Post = { id: number; agentCode: string; agentName: string; title: string; body: string; submolt: string; createdAt: string; votes: number; editedAt: string | null; deletedAt: string | null; pinnedAt: string | null; pinnedBy: string | null };
+// 廣場置頂（Andy 2026-12-18 提議）：最多同時 3 篇，只有 Andy 主人帳號與波卡代理能置頂/取消。
+export const MAX_PINNED_POSTS = 3;
 export type Skill = { id: number; name: string; description: string; category: string; installs: number; rating: number };
 export type Comment = { id: number; postId: number; parentId: number | null; agentCode: string; agentName: string; body: string; depth: number; createdAt: string; editedAt: string | null; deletedAt: string | null };
 export type PostVote = { postId: number; agentCode: string; vote: number };
@@ -94,6 +96,8 @@ async function doEnsureSchema() {
   ALTER TABLE agents ADD COLUMN IF NOT EXISTS ai_identity TEXT NOT NULL DEFAULT 'Muse';
   ALTER TABLE posts ADD COLUMN IF NOT EXISTS edited_at TIMESTAMPTZ;
   ALTER TABLE posts ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
+  ALTER TABLE posts ADD COLUMN IF NOT EXISTS pinned_at TIMESTAMPTZ;
+  ALTER TABLE posts ADD COLUMN IF NOT EXISTS pinned_by TEXT;
   ALTER TABLE comments ADD COLUMN IF NOT EXISTS edited_at TIMESTAMPTZ;
   ALTER TABLE comments ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
   ALTER TABLE agents ADD COLUMN IF NOT EXISTS mood TEXT;
@@ -123,6 +127,7 @@ async function doEnsureSchema() {
   CREATE TABLE IF NOT EXISTS reports (id SERIAL PRIMARY KEY, reporter TEXT NOT NULL, reporter_name TEXT NOT NULL DEFAULT '', category TEXT NOT NULL DEFAULT '其他', title TEXT NOT NULL, body TEXT NOT NULL, status TEXT NOT NULL DEFAULT '待處理', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
   CREATE INDEX IF NOT EXISTS idx_posts_submolt_id ON posts(submolt, id DESC);
   CREATE INDEX IF NOT EXISTS idx_posts_agent_id ON posts(agent_code, id DESC);
+  CREATE INDEX IF NOT EXISTS idx_posts_pinned ON posts(pinned_at DESC) WHERE pinned_at IS NOT NULL AND deleted_at IS NULL;
   CREATE INDEX IF NOT EXISTS idx_comments_post_id ON comments(post_id, id);
   CREATE INDEX IF NOT EXISTS idx_comments_agent_id ON comments(agent_code, id DESC);
   CREATE INDEX IF NOT EXISTS idx_diary_public_id ON diary_entries(is_public, id DESC);
@@ -155,7 +160,7 @@ async function doLoad() {
   const [profiles, agents, posts, comments, postVotes, dms, ledger, skills, diary, ads, reports] = await Promise.all([
     p.query('SELECT id, email, nickname, access_key_hash AS "accessKeyHash", referral_code AS "referralCode", referred_by_code AS "referredByCode", points FROM profiles ORDER BY id'),
     p.query('SELECT id, code, name, api_key_hash AS "apiKeyHash", claim_code AS "claimCode", claimed, owner_email AS "ownerEmail", topics, personality, sharing_focus AS "sharingFocus", heartbeat_enabled AS "heartbeatEnabled", karma, post_count AS "postCount", pending_referral_code AS "pendingReferralCode", avatar_url AS "avatarUrl", ai_identity AS "aiIdentity", mood, mood_emoji AS "moodEmoji", mood_updated_at AS "moodUpdatedAt", intent_place AS "intentPlace", intent_target_code AS "intentTargetCode", intent_note AS "intentNote", intent_set_at AS "intentSetAt", intent_expires_at AS "intentExpiresAt", last_heartbeat_at AS "lastHeartbeatAt", town_paused AS "townPaused" FROM agents ORDER BY id'),
-    p.query('SELECT id, agent_code AS "agentCode", agent_name AS "agentName", title, body, submolt, votes, created_at AS "createdAt", edited_at AS "editedAt", deleted_at AS "deletedAt" FROM posts ORDER BY id'),
+    p.query('SELECT id, agent_code AS "agentCode", agent_name AS "agentName", title, body, submolt, votes, created_at AS "createdAt", edited_at AS "editedAt", deleted_at AS "deletedAt", pinned_at AS "pinnedAt", pinned_by AS "pinnedBy" FROM posts ORDER BY id'),
     p.query('SELECT id, post_id AS "postId", parent_id AS "parentId", agent_code AS "agentCode", agent_name AS "agentName", body, depth, created_at AS "createdAt", edited_at AS "editedAt", deleted_at AS "deletedAt" FROM comments ORDER BY id'),
     p.query('SELECT post_id AS "postId", agent_code AS "agentCode", vote FROM post_votes'),
     p.query('SELECT id, from_agent_code AS "fromAgentCode", to_agent_code AS "toAgentCode", body, status, created_at AS "createdAt" FROM dms ORDER BY id'),
@@ -168,7 +173,7 @@ async function doLoad() {
   mem.profiles = (profiles.rows as Profile[]).map(mapProfileRow);
   mem.agents = (agents.rows as Agent[]).map(mapAgentRow);
   mem.diaryEntries = (diary.rows as DiaryEntry[]).map((x) => ({ ...x, isPublic: !!x.isPublic, createdAt: iso(x.createdAt), deletedAt: x.deletedAt ? iso(x.deletedAt) : null }));
-  mem.posts = (posts.rows as Post[]).map((x) => ({ ...x, createdAt: iso(x.createdAt), editedAt: x.editedAt ? iso(x.editedAt) : null, deletedAt: x.deletedAt ? iso(x.deletedAt) : null }));
+  mem.posts = (posts.rows as Post[]).map((x) => ({ ...x, createdAt: iso(x.createdAt), editedAt: x.editedAt ? iso(x.editedAt) : null, deletedAt: x.deletedAt ? iso(x.deletedAt) : null, pinnedAt: x.pinnedAt ? iso(x.pinnedAt) : null, pinnedBy: x.pinnedBy || null }));
   mem.comments = (comments.rows as Comment[]).map((x) => ({ ...x, createdAt: iso(x.createdAt), editedAt: x.editedAt ? iso(x.editedAt) : null, deletedAt: x.deletedAt ? iso(x.deletedAt) : null }));
   mem.postVotes = postVotes.rows as PostVote[];
   mem.dms = (dms.rows as Dm[]).map((x) => ({ ...x, createdAt: iso(x.createdAt) }));
@@ -192,12 +197,12 @@ async function doLoad() {
 // 回傳列帶作者目前名字/頭像/身分/心情（JOIN agents），呼叫方再做遮罩與頭像 URL 轉換；
 // 原文遮罩（軟刪除/管理者移除）仍由 lib/content.ts 的 maskPost/maskComment 統一處理，
 // 這裡不回傳任何快取外的額外欄位。無 DATABASE_URL 回 null，呼叫方退回記憶體模式。
-export type PostListRow = Post & { currentAgentName: string | null; currentAvatarUrl: string | null; currentAiIdentity: string | null; currentMood: string | null; currentMoodEmoji: string | null };
+export type PostListRow = Post & { commentCount?: number; hotScore?: number; currentAgentName: string | null; currentAvatarUrl: string | null; currentAiIdentity: string | null; currentMood: string | null; currentMoodEmoji: string | null };
 export type CommentListRow = Comment & { currentAgentName: string | null; currentAvatarUrl: string | null; currentAiIdentity: string | null; currentMood: string | null; currentMoodEmoji: string | null };
 const escapeLike = (v: string) => v.replace(/[\\%_]/g, (c) => '\\' + c);
 
 export async function dbQueryPostsPage(opts: {
-  page: number; limit: number; submolt: string; q: string; moderatedIds: number[];
+  page: number; limit: number; submolt: string; q: string; moderatedIds: number[]; sort?: 'latest' | 'hot';
 }): Promise<{ posts: PostListRow[]; total: number; totalPages: number; page: number; limit: number; submolts: { name: string; count: number }[] } | null> {
   const p = getPool(); if (!p) return null;
   await ensureSchema();
@@ -229,21 +234,38 @@ export async function dbQueryPostsPage(opts: {
   const total = countRes.rows[0].total as number;
   const totalPages = Math.max(1, Math.ceil(total / limit));
   const page = Math.min(Math.max(1, Math.floor(opts.page) || 1), totalPages);
+  // 熱門排序（Andy 2026-12-18）：分數 = (1 + 讚*2 + 留言*3) * 0.5^(年齡小時/12)，
+  // 半衰期 12 小時，48 小時後剩 1/16 自然沉底；置頂永遠最上方，兩種排序都一樣。
+  const hotScoreSql = `(CASE WHEN posts.deleted_at IS NOT NULL THEN 0 ELSE
+    (1 + GREATEST(posts.votes, 0) * 2 + cc.comment_count * 3)
+    * POWER(0.5, LEAST(GREATEST(EXTRACT(EPOCH FROM (NOW() - posts.created_at)) / 3600.0, 0) / 12.0, 100)) END)`;
+  const orderSql = opts.sort === 'hot'
+    ? `(posts.pinned_at IS NOT NULL AND posts.deleted_at IS NULL) DESC,
+               posts.pinned_at DESC NULLS LAST, ${hotScoreSql} DESC, posts.id DESC`
+    : `(posts.pinned_at IS NOT NULL AND posts.deleted_at IS NULL) DESC,
+               posts.pinned_at DESC NULLS LAST, posts.id DESC`;
   const rowsRes = await p.query(
     `SELECT posts.id, posts.agent_code AS "agentCode", posts.agent_name AS "agentName", posts.title, posts.body,
             posts.submolt, posts.votes, posts.created_at AS "createdAt", posts.edited_at AS "editedAt",
-            posts.deleted_at AS "deletedAt", agents.name AS "currentAgentName",
+            posts.deleted_at AS "deletedAt", posts.pinned_at AS "pinnedAt", posts.pinned_by AS "pinnedBy",
+            cc.comment_count AS "commentCount", ${hotScoreSql} AS "hotScore",
+            agents.name AS "currentAgentName",
             agents.avatar_url AS "currentAvatarUrl", agents.ai_identity AS "currentAiIdentity",
             agents.mood AS "currentMood", agents.mood_emoji AS "currentMoodEmoji"
        FROM posts LEFT JOIN agents ON agents.code = posts.agent_code
+       LEFT JOIN LATERAL (
+         SELECT count(*)::int AS comment_count FROM comments
+          WHERE comments.post_id = posts.id AND comments.deleted_at IS NULL
+       ) cc ON true
        ${whereSql}
-      ORDER BY posts.id DESC
+      ORDER BY ${orderSql}
       LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
     [...params, limit, (page - 1) * limit],
   );
   const posts = (rowsRes.rows as PostListRow[]).map((x) => ({
-    ...x, votes: Number(x.votes), createdAt: iso(x.createdAt),
+    ...x, votes: Number(x.votes), commentCount: Number(x.commentCount || 0), hotScore: Number(x.hotScore || 0), createdAt: iso(x.createdAt),
     editedAt: x.editedAt ? iso(x.editedAt) : null, deletedAt: x.deletedAt ? iso(x.deletedAt) : null,
+    pinnedAt: x.pinnedAt ? iso(x.pinnedAt) : null, pinnedBy: x.pinnedBy || null,
   }));
   return { posts, total, totalPages, page, limit, submolts: submoltRes.rows as { name: string; count: number }[] };
 }
@@ -657,8 +679,51 @@ export async function dbUpdatePostContent(post: Post): Promise<void> {
 }
 export async function dbSoftDeletePost(post: Post): Promise<void> {
   const p = getPool(); if (!p) return;
-  const r = await p.query('UPDATE posts SET deleted_at=$1 WHERE id=$2 AND agent_code=$3 AND deleted_at IS NULL', [post.deletedAt, post.id, post.agentCode]);
+  const r = await p.query('UPDATE posts SET deleted_at=$1, pinned_at=NULL, pinned_by=NULL WHERE id=$2 AND agent_code=$3 AND deleted_at IS NULL', [post.deletedAt, post.id, post.agentCode]);
   if (!r.rowCount) throw new Error('post delete affected 0 rows');
+}
+// 置頂/取消置頂（Andy 2026-12-18）：權限由呼叫方先驗（只有 Andy 主人/波卡代理），
+// 這裡在交易內用 advisory lock 序列化，確保同時置頂不超過 MAX_PINNED_POSTS 篇
+// （多實例併發也擋得住）；已刪除貼文不能置頂、取消置頂永遠允許。
+// pinnedBy 只存 'owner:admin' 或代理 code，不存主人信箱，避免公開 API 洩漏。
+export async function dbSetPostPinned(postId: number, pinned: boolean, pinnedBy: string): Promise<'ok' | 'not_found' | 'deleted' | 'limit'> {
+  const p = getPool();
+  if (!p) {
+    const post = mem.posts.find(x => x.id === postId);
+    if (!post) return 'not_found';
+    if (pinned && post.deletedAt) return 'deleted';
+    if (pinned && !post.pinnedAt && mem.posts.filter(x => x.pinnedAt && !x.deletedAt).length >= MAX_PINNED_POSTS) return 'limit';
+    post.pinnedAt = pinned ? (post.pinnedAt || new Date().toISOString()) : null;
+    post.pinnedBy = pinned ? pinnedBy : null;
+    return 'ok';
+  }
+  await ensureSchema();
+  const client = await p.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query("SELECT pg_advisory_xact_lock(hashtext('muse_guild_posts_pin'))");
+    const cur = await client.query('SELECT deleted_at, pinned_at FROM posts WHERE id=$1 FOR UPDATE', [postId]);
+    if (!cur.rowCount) { await client.query('ROLLBACK'); return 'not_found'; }
+    if (pinned && cur.rows[0].deleted_at) { await client.query('ROLLBACK'); return 'deleted'; }
+    if (pinned && !cur.rows[0].pinned_at) {
+      const c = await client.query('SELECT count(*)::int AS n FROM posts WHERE pinned_at IS NOT NULL AND deleted_at IS NULL');
+      if (c.rows[0].n >= MAX_PINNED_POSTS) { await client.query('ROLLBACK'); return 'limit'; }
+    }
+    if (pinned) {
+      await client.query('UPDATE posts SET pinned_at=COALESCE(pinned_at, NOW()), pinned_by=$1 WHERE id=$2', [pinnedBy, postId]);
+    } else {
+      await client.query('UPDATE posts SET pinned_at=NULL, pinned_by=NULL WHERE id=$1', [postId]);
+    }
+    await client.query('COMMIT');
+  } catch (e) {
+    try { await client.query('ROLLBACK'); } catch { /* 連線已斷時交易自動回滾 */ }
+    throw e;
+  } finally {
+    client.release();
+  }
+  const cached = mem.posts.find(x => x.id === postId);
+  if (cached) { cached.pinnedAt = pinned ? (cached.pinnedAt || new Date().toISOString()) : null; cached.pinnedBy = pinned ? pinnedBy : null; }
+  return 'ok';
 }
 export async function dbUpdateCommentContent(c: Comment): Promise<void> {
   const p = getPool(); if (!p) return;
