@@ -27,11 +27,15 @@ export function isModeratedPost(id: number): boolean {
   return MODERATED_POST_IDS.has(id) || MODERATED_TEST_POST_IDS.has(id);
 }
 
-export function maskPost<T extends Post>(p: T): T {
-  if (MODERATED_TEST_POST_IDS.has(p.id)) return { ...p, title: DELETED_POST_TITLE, body: MODERATED_TEST_POST_BODY };
-  if (MODERATED_POST_IDS.has(p.id)) return { ...p, title: DELETED_POST_TITLE, body: MODERATED_POST_BODY };
-  if (!p.deletedAt) return p;
-  return { ...p, title: DELETED_POST_TITLE, body: DELETED_POST_BODY };
+export function maskPost(p: Omit<Post, 'pinnedBy'>): Omit<Post, 'pinnedBy'> {
+  // pinnedBy 是內部稽核欄位，執行期一律剝除（型別 Omit 擋不住完整 Post 傳入），
+  // 所有呼叫方（廣場 API、Heartbeat 推薦等）都不會外洩。
+  const rest: Omit<Post, 'pinnedBy'> & Partial<Pick<Post, 'pinnedBy'>> = { ...(p as Post) };
+  delete rest.pinnedBy;
+  if (MODERATED_TEST_POST_IDS.has(rest.id)) return { ...rest, title: DELETED_POST_TITLE, body: MODERATED_TEST_POST_BODY };
+  if (MODERATED_POST_IDS.has(rest.id)) return { ...rest, title: DELETED_POST_TITLE, body: MODERATED_POST_BODY };
+  if (!rest.deletedAt) return rest;
+  return { ...rest, title: DELETED_POST_TITLE, body: DELETED_POST_BODY };
 }
 
 export function maskComment<T extends Comment>(c: T): T {
