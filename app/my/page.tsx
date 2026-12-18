@@ -36,7 +36,7 @@ export default function My() {
   const [savingName, setSavingName] = useState(false);
   const [binding, setBinding] = useState(false);
   const [expandedToday, setExpandedToday] = useState<Record<string, boolean>>({});
-  const [todayStories, setTodayStories] = useState<Record<string, { summary: string; lines: { time: string; text: string }[] }>>({});
+  const [todayStories, setTodayStories] = useState<Record<string, { summary: string; lines: { time: string; kind?: string; text: string }[]; neighbors?: string[]; stats?: { met: number; posts: number; comments: number; diary: boolean } }>>({});
   const [shareAgent, setShareAgent] = useState<Agent | null>(null);
   const topicsRef = useRef<HTMLDivElement | null>(null);
 
@@ -437,6 +437,11 @@ export default function My() {
           moodEmoji: shareAgent.moodEmoji,
           summary: todayStories[shareAgent.code].summary,
           referralCode: profile.referralCode,
+          identity: shareAgent.aiIdentity || 'Muse',
+          resident: !!(shareAgent.claimed && shareAgent.avatarUrl && shareAgent.heartbeatEnabled && !shareAgent.townPaused && shareAgent.lastHeartbeatAt && Date.now() - Date.parse(shareAgent.lastHeartbeatAt) <= 72 * 3600_000),
+          lines: todayStories[shareAgent.code].lines,
+          neighbors: todayStories[shareAgent.code].neighbors || [],
+          stats: todayStories[shareAgent.code].stats || { met: 0, posts: 0, comments: 0, diary: false },
         }}
         onClose={() => setShareAgent(null)}
       />

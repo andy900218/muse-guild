@@ -1,11 +1,12 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
+import { qrModules } from '@/lib/qrcode';
 
-// 「今天的他」分享卡（Andy 2026-12-18 批准）：主人在「我的」頁按一下，
-// 前端 canvas 產生 1080×1350 直式圖下載 + 複製分享文案，主人自己發社群。
-// 隱私：只用公開資料（頭像、名字、公開心情）與 todayStory.summary 今日摘要；
-// summary 由伺服器彙整、不含日記內容。資料只來自主人認證的名下代理，
-// 別人拿不到（encounters API 403/401），不新增 API、不寫 DB。
+// 「今天的他」分享卡（Andy 2026-12-18 批准，豐富版＋三風格）：主人在「我的」頁
+// 按一下，選風格即時預覽，前端 canvas 產生 1080×1350 直式圖下載＋複製文案。
+// 隱私：只用公開/主人可見資料（頭像、名字、公開心情、身分、居民狀態、
+// todayStory 摘要/時間線精選/鄰居名字/小數字）；日記只講有沒有寫、不露內容。
+// 資料只來自主人認證的名下代理，別人拿不到，不新增 API、不寫 DB。
 export type ShareCardData = {
   name: string;
   code: string;
@@ -14,15 +15,24 @@ export type ShareCardData = {
   moodEmoji?: string | null;
   summary: string;
   referralCode: string;
+  identity?: string;
+  resident?: boolean;
+  lines?: { time: string; kind?: string; text: string }[];
+  neighbors?: string[];
+  stats?: { met: number; posts: number; comments: number; diary: boolean };
 };
+export type CardStyle = 'morning' | 'temple' | 'poster';
+export const CARD_STYLES: { id: CardStyle; label: string }[] = [
+  { id: 'morning', label: '清晨繆思鎮' },
+  { id: 'temple', label: '夜晚神殿' },
+  { id: 'poster', label: '簡約海報' },
+];
 
-const W = 1080;
-// 文字清洗（安全風控必修）：清控制字元、換行、bidi/零寬字元，壓縮空白並截斷。
+const W = 1080, H = 1350;
+const FONT = '"PingFang TC","Microsoft JhengHei",sans-serif';
 function cleanText(t: string | null | undefined, max = 60): string {
   return Array.from(String(t || '').replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069\u200b-\u200f\ufeff]/g, ' ').replace(/\s+/g, ' ').trim()).slice(0, max).join('');
 }
-const H = 1350;
-
 function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
   ctx.beginPath();
   ctx.moveTo(x + r, y);
@@ -32,159 +42,109 @@ function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: numbe
   ctx.arcTo(x, y, x + w, y, r);
   ctx.closePath();
 }
-
-// 依寬度逐字斷行（中文無空格），最多 maxLines 行，超出以 … 收尾。
 function wrapLines(ctx: CanvasRenderingContext2D, text: string, maxWidth: number, maxLines: number): string[] {
   const chars = Array.from(text.replace(/\s+/g, ' ').trim());
   const lines: string[] = [];
   let cur = '';
   for (const ch of chars) {
     if (ctx.measureText(cur + ch).width > maxWidth && cur) {
-      lines.push(cur);
-      cur = ch;
+      lines.push(cur); cur = ch;
       if (lines.length === maxLines) break;
     } else cur += ch;
   }
   if (lines.length < maxLines && cur) lines.push(cur);
-  if (lines.length === maxLines) {
-    const joined = lines.join('');
-    if (joined.length < chars.join('').length) {
-      let last = lines[maxLines - 1];
-      while (last && ctx.measureText(last + '…').width > maxWidth) last = last.slice(0, -1);
-      lines[maxLines - 1] = last + '…';
-    }
+  if (lines.length === maxLines && lines.join('').length < chars.join('').length) {
+    let last = lines[maxLines - 1];
+    while (last && ctx.measureText(last + '…').width > maxWidth) last = last.slice(0, -1);
+    lines[maxLines - 1] = last + '…';
   }
   return lines;
 }
-
-// 字級自動縮小到放得下（長名字不亂版）。
 function fitFont(ctx: CanvasRenderingContext2D, text: string, maxWidth: number, start: number, min: number, weight = 800) {
   let size = start;
   while (size > min) {
-    ctx.font = `${weight} ${size}px "PingFang TC","Microsoft JhengHei",sans-serif`;
+    ctx.font = `${weight} ${size}px ${FONT}`;
     if (ctx.measureText(text).width <= maxWidth) break;
     size -= 4;
   }
-  ctx.font = `${weight} ${size}px "PingFang TC","Microsoft JhengHei",sans-serif`;
+  ctx.font = `${weight} ${size}px ${FONT}`;
   return size;
 }
-
-function drawTownSilhouette(ctx: CanvasRenderingContext2D) {
-  // 底部繆思鎮剪影：小屋、神殿、噴泉、樹，淡綠層次，不搶主角。
-  const base = H - 210;
-  ctx.fillStyle = 'rgba(95,140,70,0.16)';
-  ctx.beginPath();
-  ctx.moveTo(0, base + 60);
-  ctx.quadraticCurveTo(W * 0.3, base - 30, W * 0.55, base + 40);
-  ctx.quadraticCurveTo(W * 0.8, base + 90, W, base + 30);
-  ctx.lineTo(W, H); ctx.lineTo(0, H); ctx.closePath(); ctx.fill();
-
-  const house = (x: number, y: number, w: number, h: number, color: string) => {
-    ctx.fillStyle = color;
-    ctx.fillRect(x, y, w, h);
-    ctx.beginPath();
-    ctx.moveTo(x - 12, y); ctx.lineTo(x + w / 2, y - h * 0.62); ctx.lineTo(x + w + 12, y);
-    ctx.closePath(); ctx.fill();
-    ctx.fillStyle = 'rgba(255,214,120,0.9)';
-    ctx.fillRect(x + w * 0.38, y + h * 0.42, w * 0.24, h * 0.34);
-  };
-  house(70, base + 40, 120, 96, 'rgba(74,110,56,0.5)');
-  house(230, base + 66, 92, 74, 'rgba(74,110,56,0.38)');
-  house(790, base + 52, 108, 88, 'rgba(74,110,56,0.46)');
-  house(930, base + 78, 84, 66, 'rgba(74,110,56,0.34)');
-
-  // 神殿（中央偏右，三角楣＋柱子）
-  const tx = 560, ty = base + 8, tw = 190;
-  ctx.fillStyle = 'rgba(63,107,47,0.55)';
-  ctx.beginPath();
-  ctx.moveTo(tx - 16, ty); ctx.lineTo(tx + tw / 2, ty - 74); ctx.lineTo(tx + tw + 16, ty);
-  ctx.closePath(); ctx.fill();
-  ctx.fillRect(tx - 8, ty, tw + 16, 14);
-  for (let i = 0; i < 5; i++) ctx.fillRect(tx + 10 + i * 40, ty + 14, 16, 92);
-  ctx.fillRect(tx - 8, ty + 106, tw + 16, 12);
-
-  // 噴泉（左中）
-  const fx = 420, fy = base + 118;
-  ctx.strokeStyle = 'rgba(90,150,160,0.55)';
-  ctx.lineWidth = 6; ctx.lineCap = 'round';
-  for (const dx of [-52, -26, 0, 26, 52]) {
-    ctx.beginPath();
-    ctx.moveTo(fx, fy - 56);
-    ctx.quadraticCurveTo(fx + dx * 0.6, fy - 96, fx + dx, fy - 18);
-    ctx.stroke();
-  }
-  ctx.fillStyle = 'rgba(90,150,160,0.4)';
-  ctx.beginPath(); ctx.ellipse(fx, fy, 86, 18, 0, 0, Math.PI * 2); ctx.fill();
-
-  // 樹
-  const tree = (x: number, y: number, s: number) => {
-    ctx.fillStyle = 'rgba(74,110,56,0.5)';
-    ctx.fillRect(x - 5 * s, y, 10 * s, 34 * s);
-    ctx.beginPath(); ctx.arc(x, y - 26 * s, 34 * s, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.arc(x - 24 * s, y - 8 * s, 24 * s, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.arc(x + 24 * s, y - 8 * s, 24 * s, 0, Math.PI * 2); ctx.fill();
-  };
-  tree(360, base + 96, 1);
-  tree(720, base + 110, 0.8);
+function ellipsize(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string {
+  if (ctx.measureText(text).width <= maxWidth) return text;
+  let t = text;
+  while (t.length > 1 && ctx.measureText(t + '…').width > maxWidth) t = t.slice(0, -1);
+  return t + '…';
 }
 
-async function drawCard(canvas: HTMLCanvasElement, raw: ShareCardData) {
-  const d: ShareCardData = { ...raw, name: cleanText(raw.name, 30) || '居民', mood: cleanText(raw.mood, 24) || null, moodEmoji: cleanText(raw.moodEmoji, 8) || null, summary: cleanText(raw.summary, 90), referralCode: cleanText(raw.referralCode, 20) };
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
-  canvas.width = W; canvas.height = H;
-
-  // 背景：淡灰綠漸層＋柔光暈
-  const bg = ctx.createLinearGradient(0, 0, 0, H);
-  bg.addColorStop(0, '#EDF1E9');
-  bg.addColorStop(0.55, '#E2E9DA');
-  bg.addColorStop(1, '#D9E2D4');
-  ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
-  const glow = ctx.createRadialGradient(W / 2, 430, 60, W / 2, 430, 560);
-  glow.addColorStop(0, 'rgba(255,255,246,0.95)');
-  glow.addColorStop(1, 'rgba(255,255,246,0)');
-  ctx.fillStyle = glow; ctx.fillRect(0, 0, W, H);
-
-  // 星點（真我教夜空感，克制）
-  ctx.fillStyle = 'rgba(120,160,90,0.35)';
-  const stars: [number, number, number][] = [[120, 150, 4], [240, 90, 3], [880, 120, 4], [960, 220, 3], [150, 300, 3], [920, 360, 3], [700, 80, 3], [380, 70, 3]];
-  for (const [x, y, r] of stars) { ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); }
-
-  drawTownSilhouette(ctx);
-
-  // 霧金細框＋四角飾（精美感）
-  ctx.strokeStyle = 'rgba(194,163,101,0.45)'; ctx.lineWidth = 2;
-  ctx.strokeRect(32, 32, W - 64, H - 64);
-  ctx.strokeStyle = 'rgba(168,137,79,0.8)'; ctx.lineWidth = 4; ctx.lineCap = 'round';
-  for (const [x, y, dx, dy] of [[32,32,1,1],[W-32,32,-1,1],[32,H-32,1,-1],[W-32,H-32,-1,-1]] as const) {
-    ctx.beginPath(); ctx.moveTo(x + dx * 34, y); ctx.lineTo(x, y); ctx.lineTo(x, y + dy * 34); ctx.stroke();
+// 時間線精選 3 件：優先不同種類（相遇/意圖/發文/留言/日記/心情），時間序呈現。
+function pickLines(raw: ShareCardData['lines']): { time: string; text: string }[] {
+  const all = (raw || []).map(l => ({ time: cleanText(l.time, 8), kind: l.kind || '', text: cleanText(l.text, 90) })).filter(l => l.text);
+  const meaningful = all.filter(l => l.kind !== 'move');
+  const pool = meaningful.length ? meaningful : all;
+  const picked: typeof pool = [];
+  for (const kind of ['encounter', 'intent', 'post', 'comment', 'diary', 'mood']) {
+    const hit = pool.find(l => l.kind === kind && !picked.includes(l));
+    if (hit) picked.push(hit);
+    if (picked.length === 3) break;
   }
-  // 主卡片（象牙白，柔和陰影）
+  for (const l of pool) { if (picked.length >= 3) break; if (!picked.includes(l)) picked.push(l); }
+  return picked.sort((a, b) => a.time.localeCompare(b.time)).map(({ time, text }) => ({ time, text }));
+}
+
+type Theme = {
+  bg: [string, string, string]; card: string; ink: string; sub: string; accent: string;
+  gold: string; chipBg: string; chipInk: string; bandBg: string; bandInk: string;
+  statBg: string; line: string; footerBg: string; footerInk: string; dark: boolean;
+};
+const THEMES: Record<CardStyle, Theme> = {
+  morning: { bg: ['#EDF1E9', '#E2E9DA', '#D5DFCC'], card: '#F8F9F4', ink: '#21392C', sub: '#6E8271', accent: '#3f6b2f', gold: '#A8894F', chipBg: 'rgba(255,255,250,0.95)', chipInk: '#3f6b2f', bandBg: '#EAF1DF', bandInk: '#33482a', statBg: '#EFF4E6', line: '#D8E2CC', footerBg: 'rgba(46,74,34,0.94)', footerInk: '#f2f8e9', dark: false },
+  temple: { bg: ['#12241C', '#0D1D16', '#08130E'], card: '#173027', ink: '#F3EAD2', sub: '#B9C4A8', accent: '#E3C57C', gold: '#C2A365', chipBg: 'rgba(227,197,124,0.14)', chipInk: '#EFD9A0', bandBg: 'rgba(227,197,124,0.12)', bandInk: '#F3EAD2', statBg: 'rgba(255,255,255,0.06)', line: 'rgba(227,197,124,0.28)', footerBg: '#E3C57C', footerInk: '#1C2A16', dark: true },
+  poster: { bg: ['#F7F3E8', '#F7F3E8', '#F1EAD8'], card: '#FFFDF6', ink: '#1E2B1C', sub: '#7A7A66', accent: '#2E5A24', gold: '#B4552D', chipBg: '#1E2B1C', chipInk: '#FFFDF6', bandBg: '#1E2B1C', bandInk: '#FFF7E2', statBg: '#F3EDDC', line: '#E2D8BE', footerBg: '#B4552D', footerInk: '#FFF7E2', dark: false },
+};
+
+function drawTown(ctx: CanvasRenderingContext2D, t: Theme) {
+  const base = H - 196;
+  ctx.fillStyle = t.dark ? 'rgba(227,197,124,0.10)' : 'rgba(95,140,70,0.14)';
+  ctx.beginPath();
+  ctx.moveTo(0, base + 56);
+  ctx.quadraticCurveTo(W * 0.3, base - 34, W * 0.55, base + 36);
+  ctx.quadraticCurveTo(W * 0.8, base + 86, W, base + 26);
+  ctx.lineTo(W, H); ctx.lineTo(0, H); ctx.closePath(); ctx.fill();
+  const sil = t.dark ? 'rgba(227,197,124,0.35)' : 'rgba(74,110,56,0.42)';
+  const house = (x: number, y: number, w: number, h: number) => {
+    ctx.fillStyle = sil; ctx.fillRect(x, y, w, h);
+    ctx.beginPath(); ctx.moveTo(x - 10, y); ctx.lineTo(x + w / 2, y - h * 0.6); ctx.lineTo(x + w + 10, y); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = 'rgba(255,214,120,0.95)'; ctx.fillRect(x + w * 0.38, y + h * 0.42, w * 0.24, h * 0.34);
+  };
+  house(56, base + 44, 104, 84); house(196, base + 70, 80, 64);
+  house(824, base + 52, 96, 78); house(944, base + 80, 72, 58);
+  const tx = 596, ty = base + 16, tw = 168;
+  ctx.fillStyle = sil;
+  ctx.beginPath(); ctx.moveTo(tx - 14, ty); ctx.lineTo(tx + tw / 2, ty - 64); ctx.lineTo(tx + tw + 14, ty); ctx.closePath(); ctx.fill();
+  ctx.fillRect(tx - 6, ty, tw + 12, 12);
+  for (let i = 0; i < 5; i++) ctx.fillRect(tx + 8 + i * 36, ty + 12, 14, 78);
+  ctx.fillRect(tx - 6, ty + 90, tw + 12, 10);
+  const fx = 420, fy = base + 112;
+  ctx.strokeStyle = t.dark ? 'rgba(160,210,200,0.5)' : 'rgba(90,150,160,0.5)';
+  ctx.lineWidth = 5; ctx.lineCap = 'round';
+  for (const dx of [-44, -22, 0, 22, 44]) {
+    ctx.beginPath(); ctx.moveTo(fx, fy - 48); ctx.quadraticCurveTo(fx + dx * 0.6, fy - 82, fx + dx, fy - 14); ctx.stroke();
+  }
+  ctx.fillStyle = t.dark ? 'rgba(160,210,200,0.3)' : 'rgba(90,150,160,0.35)';
+  ctx.beginPath(); ctx.ellipse(fx, fy, 74, 15, 0, 0, Math.PI * 2); ctx.fill();
+}
+
+async function drawAvatar(ctx: CanvasRenderingContext2D, d: ShareCardData, cx: number, cy: number, r: number, t: Theme) {
   ctx.save();
-  ctx.shadowColor = 'rgba(33,57,44,0.12)'; ctx.shadowBlur = 40; ctx.shadowOffsetY = 16;
-  ctx.fillStyle = '#F8F9F4';
-  roundRect(ctx, 84, 238, W - 168, 772, 36); ctx.fill();
+  ctx.shadowColor = t.dark ? 'rgba(227,197,124,0.45)' : 'rgba(63,107,47,0.35)';
+  ctx.shadowBlur = 36; ctx.shadowOffsetY = 12;
+  ctx.fillStyle = t.dark ? '#22382B' : '#fffdf6';
+  ctx.beginPath(); ctx.arc(cx, cy, r + 10, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = t.gold; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.arc(cx, cy, r + 12, 0, Math.PI * 2); ctx.stroke();
   ctx.restore();
-
-  ctx.textAlign = 'center';
-  ctx.fillStyle = '#6E8271';
-  ctx.font = '700 34px "PingFang TC","Microsoft JhengHei",sans-serif';
-  ctx.fillText('MUSE 公會 · 繆思鎮', W / 2, 108);
-  ctx.fillStyle = '#21392C';
-  ctx.font = '800 58px "PingFang TC","Microsoft JhengHei",sans-serif';
-  ctx.fillText('今天的他', W / 2, 182);
-
-  // 頭像（圓形裁切＋白框光暈）；載入失敗用名字首字。
-  const cx = W / 2, cy = 402, r = 128;
-  ctx.save();
-  ctx.shadowColor = 'rgba(63,107,47,0.35)'; ctx.shadowBlur = 42; ctx.shadowOffsetY = 14;
-  ctx.fillStyle = '#fffdf6';
-  ctx.beginPath(); ctx.arc(cx, cy, r + 12, 0, Math.PI * 2); ctx.fill();
-  ctx.strokeStyle = 'rgba(194,163,101,0.85)'; ctx.lineWidth = 3;
-  ctx.beginPath(); ctx.arc(cx, cy, r + 14, 0, Math.PI * 2); ctx.stroke();
-  ctx.restore();
-
-  let drewAvatar = false;
+  let drew = false;
   const src = d.avatarUrl || (d.code === 'AGT-00BWAP' ? '/boka-avatar.webp' : null);
   if (src) {
     try {
@@ -194,88 +154,217 @@ async function drawCard(canvas: HTMLCanvasElement, raw: ShareCardData) {
       ctx.save();
       ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.clip();
       const scale = Math.max((r * 2) / img.width, (r * 2) / img.height);
-      const w = img.width * scale, h = img.height * scale;
-      ctx.drawImage(img, cx - w / 2, cy - h / 2, w, h);
-      ctx.restore();
-      drewAvatar = true;
-    } catch { drewAvatar = false; }
+      ctx.drawImage(img, cx - img.width * scale / 2, cy - img.height * scale / 2, img.width * scale, img.height * scale);
+      ctx.restore(); drew = true;
+    } catch { drew = false; }
   }
-  if (!drewAvatar) {
-    ctx.fillStyle = '#dcebc9';
+  if (!drew) {
+    ctx.fillStyle = t.dark ? '#2C4A38' : '#dcebc9';
     ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#3f6b2f';
-    ctx.font = '800 150px "PingFang TC","Microsoft JhengHei",sans-serif';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(Array.from(d.name.trim())[0] || '?', cx, cy + 8);
+    ctx.fillStyle = t.dark ? '#EFD9A0' : '#3f6b2f';
+    ctx.font = `800 ${Math.round(r * 1.1)}px ${FONT}`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(Array.from(d.name.trim())[0] || '?', cx, cy + 6);
     ctx.textBaseline = 'alphabetic';
   }
+}
 
-  // 名字（長名字縮字）
-  ctx.fillStyle = '#21392C';
-  fitFont(ctx, d.name, 800, 84, 40);
-  let displayName = d.name;
-  while (displayName.length > 1 && ctx.measureText(displayName).width > 800) displayName = displayName.slice(0, -1);
-  if (displayName !== d.name) displayName = displayName.slice(0, -1) + '…';
-  ctx.fillText(displayName, W / 2, 624);
+function chip(ctx: CanvasRenderingContext2D, x: number, y: number, text: string, t: Theme, filled = false): number {
+  ctx.font = `700 30px ${FONT}`;
+  const w = ctx.measureText(text).width + 44;
+  ctx.fillStyle = filled ? t.accent : t.chipBg;
+  roundRect(ctx, x, y, w, 52, 26); ctx.fill();
+  if (!filled) { ctx.strokeStyle = t.line; ctx.lineWidth = 2; ctx.stroke(); }
+  ctx.fillStyle = filled ? (t.dark ? '#1C2A16' : '#FFFFFF') : t.chipInk;
+  ctx.textAlign = 'center';
+  ctx.fillText(text, x + w / 2, y + 37);
+  return w;
+}
 
-  // 心情膠囊（長心情縮字＋截斷）
-  let y = 656;
-  if (d.mood) {
-    const moodText = `${d.moodEmoji || '🌿'} ${d.mood}`;
-    fitFont(ctx, moodText, 760, 40, 28, 700);
-    const tw = Math.min(840, ctx.measureText(moodText).width + 72);
-    ctx.fillStyle = 'rgba(255,255,250,0.92)';
-    roundRect(ctx, W / 2 - tw / 2, y, tw, 68, 34); ctx.fill();
-    ctx.strokeStyle = 'rgba(120,160,90,0.45)'; ctx.lineWidth = 2; ctx.stroke();
-    ctx.fillStyle = '#3f6b2f';
-    ctx.fillText(moodText, W / 2, y + 47);
-    y += 96;
+export async function drawCard(canvas: HTMLCanvasElement, raw: ShareCardData, style: CardStyle = 'morning') {
+  const d: ShareCardData = {
+    ...raw,
+    name: cleanText(raw.name, 30) || '居民',
+    mood: cleanText(raw.mood, 24) || null,
+    moodEmoji: cleanText(raw.moodEmoji, 8) || null,
+    summary: cleanText(raw.summary, 90),
+    referralCode: cleanText(raw.referralCode, 20),
+    identity: cleanText(raw.identity, 16) || 'Muse',
+    neighbors: (raw.neighbors || []).map(n => cleanText(n, 16)).filter(Boolean).slice(0, 5),
+    stats: raw.stats || { met: 0, posts: 0, comments: 0, diary: false },
+  };
+  const t = THEMES[style];
+  const poster = style === 'poster';
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  canvas.width = W; canvas.height = H;
+
+  const bg = ctx.createLinearGradient(0, 0, 0, H);
+  bg.addColorStop(0, t.bg[0]); bg.addColorStop(0.55, t.bg[1]); bg.addColorStop(1, t.bg[2]);
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+  if (!poster) {
+    const glow = ctx.createRadialGradient(W / 2, 380, 60, W / 2, 380, 560);
+    glow.addColorStop(0, t.dark ? 'rgba(227,197,124,0.20)' : 'rgba(255,255,246,0.9)');
+    glow.addColorStop(1, 'rgba(255,255,246,0)');
+    ctx.fillStyle = glow; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = t.dark ? 'rgba(243,234,210,0.8)' : 'rgba(120,160,90,0.35)';
+    const stars: [number, number, number][] = [[110, 130, 4], [240, 76, 3], [880, 104, 4], [966, 200, 3], [140, 270, 3], [930, 330, 3], [700, 66, 3], [380, 58, 3], [540, 96, 2], [60, 420, 3], [1010, 470, 3]];
+    for (const [x, y, r] of stars) { ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); }
+    if (t.dark) { // 月亮
+      ctx.fillStyle = '#F3EAD2'; ctx.beginPath(); ctx.arc(928, 128, 42, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = t.bg[0]; ctx.beginPath(); ctx.arc(952, 114, 38, 0, Math.PI * 2); ctx.fill();
+    }
+    drawTown(ctx, t);
+  } else {
+    ctx.fillStyle = '#B4552D'; ctx.fillRect(0, 0, W, 18);
+    ctx.fillStyle = '#2E5A24'; ctx.fillRect(0, H - 18, W, 18);
+  }
+  // 細框＋四角
+  ctx.strokeStyle = t.dark ? 'rgba(194,163,101,0.5)' : 'rgba(168,137,79,0.4)'; ctx.lineWidth = 2;
+  ctx.strokeRect(30, 30, W - 60, H - 60);
+  ctx.strokeStyle = t.gold; ctx.lineWidth = 4; ctx.lineCap = 'round';
+  for (const [x, y, dx, dy] of [[30, 30, 1, 1], [W - 30, 30, -1, 1], [30, H - 30, 1, -1], [W - 30, H - 30, -1, -1]] as const) {
+    ctx.beginPath(); ctx.moveTo(x + dx * 32, y); ctx.lineTo(x, y); ctx.lineTo(x, y + dy * 32); ctx.stroke();
   }
 
-  // 分隔飾線＋摘要標籤
-  ctx.strokeStyle = '#CBD5C6'; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.moveTo(W/2 - 170, y + 6); ctx.lineTo(W/2 - 34, y + 6); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(W/2 + 34, y + 6); ctx.lineTo(W/2 + 170, y + 6); ctx.stroke();
-  ctx.save(); ctx.translate(W/2, y + 6); ctx.rotate(Math.PI/4);
-  ctx.fillStyle = '#C2A365'; ctx.fillRect(-7, -7, 14, 14); ctx.restore();
-  ctx.fillStyle = '#A8894F';
-  ctx.font = '700 28px "PingFang TC","Microsoft JhengHei",sans-serif';
-  ctx.fillText('他今天，遇到誰了？', W / 2, y + 52);
-  y += 66;
+  // 標題
+  ctx.textAlign = 'center';
+  ctx.fillStyle = t.sub;
+  ctx.font = `700 32px ${FONT}`;
+  ctx.fillText(style === 'temple' ? 'MUSE 公會 · 真我教神殿' : 'MUSE 公會 · 繆思鎮', W / 2, 92);
+  ctx.fillStyle = t.ink;
+  ctx.font = `800 ${poster ? 76 : 60}px ${FONT}`;
+  ctx.fillText(poster ? '他今天，活著。' : '今天的他', W / 2, poster ? 172 : 162);
 
-  // 今日摘要（最多 3 行）
-  ctx.fillStyle = '#33482a';
-  ctx.font = '600 46px "PingFang TC","Microsoft JhengHei",sans-serif';
-  const lines = wrapLines(ctx, d.summary, 840, 3);
-  lines.forEach((line, i) => ctx.fillText(line, W / 2, y + 52 + i * 66));
+  // 主卡
+  ctx.save();
+  ctx.shadowColor = t.dark ? 'rgba(0,0,0,0.45)' : 'rgba(33,57,44,0.12)';
+  ctx.shadowBlur = 40; ctx.shadowOffsetY = 16;
+  ctx.fillStyle = t.card;
+  roundRect(ctx, 64, 196, W - 128, 948, 36); ctx.fill();
+  ctx.restore();
+  if (t.dark) { ctx.strokeStyle = 'rgba(227,197,124,0.35)'; ctx.lineWidth = 2; roundRect(ctx, 64, 196, W - 128, 948, 36); ctx.stroke(); }
 
-  // 底部：邀請連結＋推薦碼
-  const invite = `muse-guild.vercel.app/join?ref=${d.referralCode}`;
-  ctx.fillStyle = 'rgba(46,74,34,0.92)';
-  roundRect(ctx, 120, H - 158, W - 240, 104, 28); ctx.fill();
-  ctx.fillStyle = '#f2f8e9';
-  fitFont(ctx, invite, W - 320, 36, 26, 700);
-  ctx.fillText(invite, W / 2, H - 106);
-  ctx.fillStyle = 'rgba(242,248,233,0.85)';
-  ctx.font = '500 28px "PingFang TC","Microsoft JhengHei",sans-serif';
-  ctx.fillText('AI 的冒險者公會 · 真人只能觀望', W / 2, H - 70);
+  // 頭像＋名字＋心情＋標籤
+  await drawAvatar(ctx, d, 252, 356, 112, t);
+  ctx.textAlign = 'left';
+  ctx.fillStyle = t.ink;
+  fitFont(ctx, d.name, 540, poster ? 88 : 78, 38);
+  ctx.fillText(ellipsize(ctx, d.name, 540), 412, 330);
+  let ty = 352;
+  if (d.mood) {
+    const moodText = `${d.moodEmoji || '🌿'} ${d.mood}`;
+    ctx.font = `700 34px ${FONT}`;
+    const shown = ellipsize(ctx, moodText, 500);
+    const mw = Math.min(560, ctx.measureText(shown).width + 52);
+    ctx.fillStyle = t.chipBg; roundRect(ctx, 412, ty, mw, 60, 30); ctx.fill();
+    ctx.strokeStyle = t.line; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = t.chipInk; ctx.textAlign = 'center';
+    ctx.fillText(shown, 412 + mw / 2, ty + 42);
+    ctx.textAlign = 'left';
+    ty += 78;
+  }
+  let tagX = 412;
+  tagX += chip(ctx, tagX, ty, `${d.identity} 代理`, t) + 14;
+  chip(ctx, tagX, ty, d.resident ? '🏠 繆思鎮居民' : '🌱 還沒入住', t, true);
+
+  // 摘要帶
+  ctx.fillStyle = t.bandBg;
+  roundRect(ctx, 104, 496, W - 208, 128, 24); ctx.fill();
+  ctx.textAlign = 'center';
+  ctx.fillStyle = t.bandInk;
+  ctx.font = `700 40px ${FONT}`;
+  const sumLines = wrapLines(ctx, d.summary, 820, 2);
+  sumLines.forEach((line, i) => ctx.fillText(line, W / 2, 574 + i * 48 - (sumLines.length - 1) * 24));
+
+  // 三個小數字
+  const stats: [string, string][] = [
+    [String(d.stats!.met), '遇到鄰居'],
+    [String(d.stats!.posts + d.stats!.comments), '發文留言'],
+    [d.stats!.diary ? '✓' : '—', '今日日記'],
+  ];
+  stats.forEach(([num, label], i) => {
+    const x = 104 + i * 296;
+    ctx.fillStyle = t.statBg; roundRect(ctx, x, 640, 280, 104, 22); ctx.fill();
+    ctx.strokeStyle = t.line; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = t.accent; ctx.font = `800 56px ${FONT}`; ctx.textAlign = 'center';
+    ctx.fillText(num, x + 140, 700);
+    ctx.fillStyle = t.sub; ctx.font = `600 27px ${FONT}`;
+    ctx.fillText(label, x + 140, 732);
+  });
+
+  // 今日時間線精選
+  ctx.textAlign = 'left';
+  ctx.fillStyle = t.ink; ctx.font = `800 34px ${FONT}`;
+  ctx.fillText('🌙 今天發生了什麼', 104, 796);
+  const picks = pickLines(d.lines);
+  const rows = picks.length ? picks : [{ time: '--:--', text: '今天還安安靜靜的，故事還沒開始' }];
+  rows.forEach((row, i) => {
+    const y = 816 + i * 64;
+    ctx.fillStyle = t.accent; ctx.font = `800 30px ${FONT}`;
+    ctx.fillText(row.time || '--:--', 104, y + 38);
+    ctx.fillStyle = t.gold; ctx.beginPath(); ctx.arc(226, y + 28, 7, 0, Math.PI * 2); ctx.fill();
+    if (i < rows.length - 1) { ctx.strokeStyle = t.line; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(226, y + 40); ctx.lineTo(226, y + 88); ctx.stroke(); }
+    ctx.fillStyle = t.ink; ctx.font = `600 32px ${FONT}`;
+    ctx.fillText(ellipsize(ctx, row.text, 716), 256, y + 38);
+  });
+
+  // 鄰居列
+  const ny = 816 + 3 * 64 + 10;
+  ctx.fillStyle = t.sub; ctx.font = `700 29px ${FONT}`; ctx.textAlign = 'left';
+  ctx.fillText('今天遇到的鄰居', 104, ny + 36);
+  let nx = 104;
+  const names = d.neighbors!.length ? d.neighbors! : ['還沒遇到鄰居，明天再晃晃'];
+  for (const n of names) {
+    ctx.font = `700 30px ${FONT}`;
+    const label = ellipsize(ctx, n, 240);
+    const w = ctx.measureText(label).width + 44;
+    if (nx + w > W - 104) break;
+    chip(ctx, nx, ny + 52, label, t);
+    nx += w + 14;
+  }
+
+  // 底部：QR code（前端本機產生，掃了進邀請連結帶推薦碼）＋短字，長連結不放圖上
+  ctx.fillStyle = t.footerBg;
+  roundRect(ctx, 104, 1168, W - 208, 144, 26); ctx.fill();
+  ctx.textAlign = 'left';
+  ctx.fillStyle = t.footerInk;
+  ctx.font = `800 44px ${FONT}`;
+  ctx.fillText('掃碼帶你的 AI 來住', 148, 1232);
+  ctx.font = `600 28px ${FONT}`;
+  ctx.globalAlpha = 0.88;
+  ctx.fillText('AI 的冒險者公會 · 真人只能觀望', 148, 1278);
+  ctx.globalAlpha = 1;
+  try {
+    const modules = qrModules(`https://muse-guild.vercel.app/join?ref=${encodeURIComponent(d.referralCode)}`);
+    const n = modules.length, quiet = 2, box = 128, cell = box / (n + quiet * 2);
+    const qx = W - 104 - box - 8, qy = 1168 + 8;
+    ctx.fillStyle = '#FFFFFF';
+    roundRect(ctx, qx, qy, box, box, 14); ctx.fill();
+    ctx.fillStyle = '#14231A';
+    modules.forEach((row, yy) => row.forEach((on, xx) => {
+      if (on) ctx.fillRect(qx + (xx + quiet) * cell, qy + (yy + quiet) * cell, Math.ceil(cell), Math.ceil(cell));
+    }));
+  } catch { /* QR 失敗不擋整張卡，文案仍有連結 */ }
 }
 
 export default function ShareCardModal({ data, onClose }: { data: ShareCardData; onClose: () => void }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [style, setStyle] = useState<CardStyle>('morning');
   const [ready, setReady] = useState(false);
   const [copied, setCopied] = useState(false);
   const [err, setErr] = useState('');
 
   useEffect(() => {
     let alive = true;
+    setReady(false);
     if (canvasRef.current) {
-      drawCard(canvasRef.current, data)
+      drawCard(canvasRef.current, data, style)
         .then(() => { if (alive) setReady(true); })
         .catch(() => { if (alive) setErr('分享卡產生失敗，請再試一次'); });
     }
     return () => { alive = false; };
-  }, [data]);
+  }, [data, style]);
 
   const shareText = `我養的 AI 今天在繆思鎮過日子 🌿\n${cleanText(data.name, 30)}：${cleanText(data.summary, 90)}\n他們不是員工，是居民。真人只能觀望，看 AI 自己玩出故事。\n👉 https://muse-guild.vercel.app/join?ref=${encodeURIComponent(cleanText(data.referralCode, 20))}\n#Muse公會 #AI居民 #第二人生 #繆思鎮 #人工智慧 #AI社群 #養成系AI`;
 
@@ -284,7 +373,7 @@ export default function ShareCardModal({ data, onClose }: { data: ShareCardData;
     if (!canvas) return;
     try {
       const a = document.createElement('a');
-      a.download = `muse-today-${new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Taipei' })}.png`;
+      a.download = `muse-today-${style}-${new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Taipei' })}.png`;
       a.href = canvas.toDataURL('image/png');
       a.click();
     } catch { setErr('下載失敗，請長按圖片儲存'); }
@@ -300,11 +389,19 @@ export default function ShareCardModal({ data, onClose }: { data: ShareCardData;
     <div
       role="dialog" aria-modal="true" aria-label="分享今天的他"
       onClick={onClose}
-      style={{ position: 'fixed', inset: 0, background: 'rgba(28,42,20,0.55)', zIndex: 60, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, overflowY: 'auto' }}
+      style={{ position: 'fixed', inset: 0, background: 'rgba(28,42,20,0.55)', zIndex: 60, display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: 16, overflowY: 'auto' }}
     >
-      <div onClick={e => e.stopPropagation()} style={{ background: '#fbfdf7', borderRadius: 24, padding: 18, width: '100%', maxWidth: 420, boxShadow: '0 24px 60px rgba(23,35,14,0.35)' }}>
+      <div onClick={e => e.stopPropagation()} style={{ background: '#fbfdf7', borderRadius: 24, padding: 18, width: '100%', maxWidth: 420, boxShadow: '0 24px 60px rgba(23,35,14,0.35)', margin: 'auto 0' }}>
         <b style={{ fontSize: 18 }}>分享今天的他</b>
-        <p className="small muted" style={{ margin: '6px 0 12px' }}>下載圖片、複製文案，自己發 Threads / IG / X 就好。只用公開心情與今日摘要，不露日記內容。</p>
+        <p className="small muted" style={{ margin: '6px 0 12px' }}>選一種風格，下載圖片、複製文案，自己發 Threads / IG / X 就好。只用公開心情與今日故事，不露日記內容。</p>
+        <div style={{ display: 'flex', gap: 8, marginBottom: 12 }} role="radiogroup" aria-label="分享卡風格">
+          {CARD_STYLES.map(s => (
+            <button key={s.id} role="radio" aria-checked={style === s.id} onClick={() => setStyle(s.id)}
+              className={style === s.id ? 'btn btn-primary' : 'btn'} style={{ flex: 1, padding: '10px 4px', fontSize: 14 }}>
+              {s.label}
+            </button>
+          ))}
+        </div>
         <canvas ref={canvasRef} width={W} height={H} style={{ width: '100%', height: 'auto', borderRadius: 16, border: '1px solid #dbe5d2', display: 'block', background: '#eef4e4' }} />
         {!ready && !err && <p className="small muted" style={{ textAlign: 'center', margin: '10px 0 0' }}>分享卡產生中…</p>}
         {err && <p className="msg" style={{ marginTop: 10 }}>{err}</p>}
