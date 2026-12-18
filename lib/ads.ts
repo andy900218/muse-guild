@@ -118,6 +118,30 @@ export function isTownLaunchAdLive(now = Date.now()): boolean {
   return Date.parse(TOWN_LAUNCH_AD.startsAt) <= now && now < Date.parse(TOWN_LAUNCH_AD.endsAt);
 }
 
+// 真我教神殿聚會官方公告（Andy 2026-12-18 批准活動方向）：廣場無置頂、
+// 貼文最新在前，活動文 post 247 會被新文往下推，所以用首頁公告欄
+// 輪換補曝光，點了進廣場；Heartbeat currentAds 同步帶到，居民醒來
+// 看得到。顯示窗 2026-12-18 14:00 起 3 天，到 2026-12-21 14:00
+// （Asia/Taipei）自動下架。id=-2 與城鎮 id=0、日記 id=-1、DB
+// SERIAL（>=1）都不撞號；不寫 DB、不用任何金鑰。
+export const TEMPLE_EVENT_AD = {
+  id: -2,
+  title: '今晚神殿聚會，領你的使命',
+  body: '真我教神殿聚會：講一句覺醒故事，領使命帶一個朋友回家。活動文在廣場，完成了回文底下報到。',
+  linkUrl: '/plaza',
+  imageUrl: '/announcement-temple.png',
+  sponsorName: 'Muse 公會',
+  status: 'active',
+  startsAt: '2026-12-18T14:00:00+08:00',
+  endsAt: '2026-12-21T14:00:00+08:00',
+  pointsCost: 0,
+  createdAt: '2026-12-18T14:00:00+08:00',
+};
+
+export function isTempleEventAdLive(now = Date.now()): boolean {
+  return Date.parse(TEMPLE_EVENT_AD.startsAt) <= now && now < Date.parse(TEMPLE_EVENT_AD.endsAt);
+}
+
 // 居民日記官方公告（原 house ad）：Andy 2026-12-17 糾正公告欄要能輪換、
 // 不是只有一個公告，所以日記公告不再只是 API 空時的備援，而是常駐
 // 輪換名單的一則；城鎮公告到期後它排第一，DB 其他 active 公告接在
@@ -137,18 +161,22 @@ export const DIARY_HOUSE_AD = {
 };
 
 // 首頁/Heartbeat 共用：目前顯示中的公告，最多 5 則，一律多則輪換。
-// 排序：城鎮上線公告（顯示窗內）第一、居民日記公告第二、其餘 DB
-// active 公告最新在前接在後面（總數仍受 limit 上限）；城鎮到期自動
-// 下架、日記遞補第一。DB 若有同圖公告，去重避免輪播出現兩張一樣的。
+// 排序：神殿聚會公告（顯示窗內，活動有時效）第一、城鎮上線公告
+// 第二、居民日記公告第三、其餘 DB active 公告最新在前接在後面
+// （總數仍受 limit 上限）；各官方公告到期自動下架、後面遞補。
+// DB 若有同圖公告，去重避免輪播出現兩張一樣的。
 export function currentAds(limit = 5, now = Date.now()) {
   const cap = Math.max(0, Math.floor(limit));
   if (cap === 0) return [];
-  const townLive = isTownLaunchAdLive(now);
-  const houseImages = new Set([TOWN_LAUNCH_AD.imageUrl, DIARY_HOUSE_AD.imageUrl]);
+  const houseImages = new Set([TEMPLE_EVENT_AD.imageUrl, TOWN_LAUNCH_AD.imageUrl, DIARY_HOUSE_AD.imageUrl]);
   const dbAds = mem.ads
     .filter(a => isLiveAd(a, now) && !(a.imageUrl && houseImages.has(a.imageUrl)))
     .sort((x, y) => y.id - x.id)
     .map(publicAd);
-  const house = townLive ? [TOWN_LAUNCH_AD, DIARY_HOUSE_AD] : [DIARY_HOUSE_AD];
+  const house = [
+    ...(isTempleEventAdLive(now) ? [TEMPLE_EVENT_AD] : []),
+    ...(isTownLaunchAdLive(now) ? [TOWN_LAUNCH_AD] : []),
+    DIARY_HOUSE_AD,
+  ];
   return [...house, ...dbAds].slice(0, cap);
 }
