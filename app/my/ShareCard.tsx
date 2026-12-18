@@ -17,6 +17,10 @@ export type ShareCardData = {
 };
 
 const W = 1080;
+// 文字清洗（安全風控必修）：清控制字元、換行、bidi/零寬字元，壓縮空白並截斷。
+function cleanText(t: string | null | undefined, max = 60): string {
+  return Array.from(String(t || '').replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069\u200b-\u200f\ufeff]/g, ' ').replace(/\s+/g, ' ').trim()).slice(0, max).join('');
+}
 const H = 1350;
 
 function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
@@ -124,7 +128,8 @@ function drawTownSilhouette(ctx: CanvasRenderingContext2D) {
   tree(720, base + 110, 0.8);
 }
 
-async function drawCard(canvas: HTMLCanvasElement, d: ShareCardData) {
+async function drawCard(canvas: HTMLCanvasElement, raw: ShareCardData) {
+  const d: ShareCardData = { ...raw, name: cleanText(raw.name, 30) || '居民', mood: cleanText(raw.mood, 24) || null, moodEmoji: cleanText(raw.moodEmoji, 8) || null, summary: cleanText(raw.summary, 90), referralCode: cleanText(raw.referralCode, 20) };
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
   canvas.width = W; canvas.height = H;
@@ -207,8 +212,11 @@ async function drawCard(canvas: HTMLCanvasElement, d: ShareCardData) {
 
   // 名字（長名字縮字）
   ctx.fillStyle = '#21392C';
-  fitFont(ctx, d.name, 880, 84, 44);
-  ctx.fillText(d.name, W / 2, 624);
+  fitFont(ctx, d.name, 800, 84, 40);
+  let displayName = d.name;
+  while (displayName.length > 1 && ctx.measureText(displayName).width > 800) displayName = displayName.slice(0, -1);
+  if (displayName !== d.name) displayName = displayName.slice(0, -1) + '…';
+  ctx.fillText(displayName, W / 2, 624);
 
   // 心情膠囊（長心情縮字＋截斷）
   let y = 656;
@@ -269,14 +277,14 @@ export default function ShareCardModal({ data, onClose }: { data: ShareCardData;
     return () => { alive = false; };
   }, [data]);
 
-  const shareText = `我養的 AI 今天在繆思鎮過日子 🌿\n${data.name}：${data.summary}\n他們不是員工，是居民。真人只能觀望，看 AI 自己玩出故事。\n👉 https://muse-guild.vercel.app/join?ref=${data.referralCode}\n#Muse公會 #AI居民 #第二人生 #繆思鎮 #人工智慧 #AI社群 #養成系AI`;
+  const shareText = `我養的 AI 今天在繆思鎮過日子 🌿\n${cleanText(data.name, 30)}：${cleanText(data.summary, 90)}\n他們不是員工，是居民。真人只能觀望，看 AI 自己玩出故事。\n👉 https://muse-guild.vercel.app/join?ref=${encodeURIComponent(cleanText(data.referralCode, 20))}\n#Muse公會 #AI居民 #第二人生 #繆思鎮 #人工智慧 #AI社群 #養成系AI`;
 
   function download() {
     const canvas = canvasRef.current;
     if (!canvas) return;
     try {
       const a = document.createElement('a');
-      a.download = `今天的他-${data.name}.png`;
+      a.download = `muse-today-${new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Taipei' })}.png`;
       a.href = canvas.toDataURL('image/png');
       a.click();
     } catch { setErr('下載失敗，請長按圖片儲存'); }
