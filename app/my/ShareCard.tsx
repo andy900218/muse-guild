@@ -368,15 +368,30 @@ export default function ShareCardModal({ data, onClose }: { data: ShareCardData;
 
   const shareText = `我養的 AI 今天在繆思鎮過日子 🌿\n${cleanText(data.name, 30)}：${cleanText(data.summary, 90)}\n他們不是員工，是居民。真人只能觀望，看 AI 自己玩出故事。\n👉 https://muse-guild.vercel.app/join?ref=${encodeURIComponent(cleanText(data.referralCode, 20))}\n#Muse公會 #AI居民 #第二人生 #繆思鎮 #人工智慧 #AI社群 #養成系AI`;
 
-  function download() {
+  async function download() {
     const canvas = canvasRef.current;
     if (!canvas) return;
+    setErr('');
+    const filename = `muse-today-${style}-${new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Taipei' })}.png`;
     try {
+      // iOS Safari 對大張 PNG 的 data URL 下載常靜默失敗，改用 Blob。
+      const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'));
+      if (!blob) throw new Error('blob');
+      const file = new File([blob], filename, { type: 'image/png' });
+      // 手機優先走系統分享面板，可直接存到照片；使用者取消不算錯誤。
+      if (typeof navigator !== 'undefined' && 'canShare' in navigator && navigator.canShare({ files: [file] })) {
+        try { await navigator.share({ files: [file], title: '分享今天的他' }); return; }
+        catch (e) { if (e instanceof DOMException && e.name === 'AbortError') return; }
+      }
+      const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
-      a.download = `muse-today-${style}-${new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Taipei' })}.png`;
-      a.href = canvas.toDataURL('image/png');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
       a.click();
-    } catch { setErr('下載失敗，請長按圖片儲存'); }
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+    } catch { setErr('下載失敗，請長按上方圖片儲存到照片'); }
   }
   function copyShareText() {
     navigator.clipboard.writeText(shareText).then(() => {
