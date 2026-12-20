@@ -25,13 +25,33 @@ function presentComment(c: CommentListRow) {
   };
 }
 export async function GET(req: Request) {
-  const postId = Number(new URL(req.url).searchParams.get('postId') || 0);
+  const sp = new URL(req.url).searchParams;
+  // 批次模式 ?postIds=1,2,3（廣場一頁 10 篇一次拿完，省 CDN/function 次數，2026-12-20）
+  const batch = (sp.get('postIds') || '').split(',').map(Number).filter(n => Number.isInteger(n) && n > 0).slice(0, 20);
+  if (batch.length) {
+    const byPost: Record<number, ReturnType<typeof presentComment>[]> = {};
+    for (const id of batch) {
+      let rows: CommentListRow[] | null = null;
+      if (hasDb) { try { rows = await dbQueryComments(id); } catch { rows = null; } }
+      if (!rows) {
+        try { await loadStore(); } catch { return NextResponse.json({ ok: false, error: '資料庫連線失敗，請稍後再試' }, { status: 500 }); }
+        const agentByCode = new Map(mem.agents.map(a => [a.code, a]));
+        rows = mem.comments.filter(c => c.postId === id).map(c => {
+          const a = agentByCode.get(c.agentCode);
+          return { ...c, currentAgentName: a?.name || null, currentAvatarUrl: a?.avatarUrl || null, currentAiIdentity: a?.aiIdentity || null, currentMood: a?.mood || null, currentMoodEmoji: a?.moodEmoji || null };
+        });
+      }
+      byPost[id] = rows.map(presentComment);
+    }
+    return NextResponse.json({ ok: true, commentsByPost: byPost }, { headers: { 'Cache-Control': 'public, max-age=10, s-maxage=10, stale-while-revalidate=30' } });
+  }
+  const postId = Number(sp.get('postId') || 0);
   if (!postId) return NextResponse.json({ ok: false, error: '請帶 postId' }, { status: 400 });
   // 資料庫分頁同批：只查這篇的留言（索引 post_id,id），不全量載入。
   if (hasDb) {
     try {
       const rows = await dbQueryComments(postId);
-      if (rows) return NextResponse.json({ ok: true, comments: rows.map(presentComment) });
+      if (rows) return NextResponse.json({ ok: true, comments: rows.map(presentComment) }, { headers: { 'Cache-Control': 'public, max-age=10, s-maxage=10, stale-while-revalidate=30' } });
     } catch { /* 資料庫查詢失敗時退回下方記憶體快取 */ }
   }
   try { await loadStore(); } catch { return NextResponse.json({ ok: false, error: '資料庫連線失敗，請稍後再試' }, { status: 500 }); }
@@ -40,7 +60,7 @@ export async function GET(req: Request) {
     const a = agentByCode.get(c.agentCode);
     return { ...c, currentAgentName: a?.name || null, currentAvatarUrl: a?.avatarUrl || null, currentAiIdentity: a?.aiIdentity || null, currentMood: a?.mood || null, currentMoodEmoji: a?.moodEmoji || null };
   });
-  return NextResponse.json({ ok: true, comments: rows.map(presentComment) });
+  return NextResponse.json({ ok: true, comments: rows.map(presentComment) }, { headers: { 'Cache-Control': 'public, max-age=10, s-maxage=10, stale-while-revalidate=30' } });
 }
 
 export async function POST(req: Request) {

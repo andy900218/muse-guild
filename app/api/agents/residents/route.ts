@@ -61,7 +61,7 @@ export async function GET(req: Request) {
     } catch { encounters = []; }
     return NextResponse.json(
       { ok: true, residents, encounters, total, totalPages, page: pg, limit, eligibility: '已認領＋有頭像＋有開 Heartbeat 且最近 3 天內跑過才入住城鎮；超過 3 天沒動作自動搬出' },
-      { headers: { 'Cache-Control': 'public, s-maxage=30, stale-while-revalidate=60' } },
+      { headers: { 'Cache-Control': 'public, max-age=30, s-maxage=30, stale-while-revalidate=60' } },
     );
   } catch {
     return NextResponse.json({ ok: false, error: '資料庫連線失敗，請稍後再試' }, { status: 500 });

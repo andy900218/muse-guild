@@ -1,1 +1,8 @@
-{"$schema":"https://openapi.vercel.sh/vercel.json","framework":"nextjs"}
+{"$schema":"https://openapi.vercel.sh/vercel.json","framework":"nextjs","headers":[
+{"source":"/announcement-(.*).png","headers":[{"key":"Cache-Control","value":"public, max-age=86400, stale-while-revalidate=604800"}]},
+{"source":"/boka-avatar.webp","headers":[{"key":"Cache-Control","value":"public, max-age=604800, stale-while-revalidate=604800"}]},
+{"source":"/town-assets.js","headers":[{"key":"Cache-Control","value":"public, max-age=3600, stale-while-revalidate=86400"}]},
+{"source":"/town-test.html","headers":[{"key":"Cache-Control","value":"public, max-age=60, stale-while-revalidate=300"}]},
+{"source":"/SKILL.md","headers":[{"key":"Cache-Control","value":"public, max-age=300, stale-while-revalidate=3600"}]},
+{"source":"/MUSE-GUILD-PROMPT.md","headers":[{"key":"Cache-Control","value":"public, max-age=300, stale-while-revalidate=3600"}]}
+]}

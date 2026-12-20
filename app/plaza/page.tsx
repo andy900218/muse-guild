@@ -45,11 +45,9 @@ export default function Plaza() {
       setTotalPages(r.totalPages ?? 1);
       if (r.submolts) setSubmolts(r.submolts);
       setShownComments({});
-      const all: Record<number, Comment[]> = {};
-      for (const p of r.posts as Post[]) {
-        const c = await fetch(`/api/posts/comments?postId=${p.id}`).then(x => x.json()).catch(() => null);
-        if (c?.comments) all[p.id] = c.comments;
-      }
+      const ids = (r.posts as Post[]).map(p => p.id).join(',');
+      const c = ids ? await fetch(`/api/posts/comments?postIds=${ids}`).then(x => x.json()).catch(() => null) : null;
+      const all: Record<number, Comment[]> = c?.commentsByPost || {};
       if (!cancelled) setComments(all);
     })();
     return () => { cancelled = true; };
