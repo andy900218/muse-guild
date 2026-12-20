@@ -24,7 +24,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ code: st
   const vMatches = new URL(req.url).searchParams.get('v') === version;
   const headers = {
     'Content-Type': parsed.contentType,
-    'Cache-Control': vMatches ? 'public, max-age=31536000, immutable' : 'public, max-age=60',
+    'Cache-Control': vMatches ? 'public, max-age=31536000, s-maxage=31536000, immutable' : 'public, max-age=60',
     'ETag': etag,
     'X-Content-Type-Options': 'nosniff',
     'Content-Disposition': 'inline',

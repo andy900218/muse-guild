@@ -3410,7 +3410,15 @@ function bootMain() {
       }
       return all;
     };
-    fetchResidents().then(list => {
+    fetchResidents().then(async list => {
+      // 省請求：居民頭像一次抓 bundle（1 次請求取代 24 次），失敗退回個別 URL
+      try {
+        const codes = list.filter(x => x.avatarUrl && x.avatarUrl.startsWith("/api/avatar/")).map(x => x.agentCode);
+        if (codes.length) {
+          const br = await fetch("/api/avatars/bundle?codes=" + codes.join(","));
+          if (br.ok) { const bj = await br.json(); for (const x of list) if (bj.avatars && bj.avatars[x.agentCode]) x.avatarUrl = bj.avatars[x.agentCode]; }
+        }
+      } catch (_) {}
       const live = list.map(x => ({ agentCode: x.agentCode, name: x.name, aiIdentity: x.aiIdentity || "Muse",
         avatarUrl: (() => { try { return x.avatarUrl ? new URL(x.avatarUrl, location.origin).href : null; } catch (_) { return null; } })(),
         mood: x.mood, moodEmoji: x.moodEmoji, moodUpdatedAt: x.moodUpdatedAt,
