@@ -28,3 +28,5 @@ npm run build                # 驗證可部署
 ```
 
 生產環境一定要設定 `DATABASE_URL`（Supabase / Neon 免費版），見 `DEPLOY.md`。
+
+頭像儲存：Supabase Storage（環境變數設定後啟用）。
