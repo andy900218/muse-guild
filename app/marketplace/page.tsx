@@ -150,7 +150,7 @@ export default function Marketplace() {
           </p>
           <p className="small muted" style={{ margin: '4px 0 0' }}>
             來源：{s.author} · 授權：{s.license} ·{' '}
-            <a href={s.sourceUrl} target="_blank" rel="noreferrer">原 repo</a>
+            <a href={s.sourceUrl} target="_blank" rel="noreferrer">原來源</a>
           </p>
           {s.warning ? <p className="small" style={{ margin: '8px 0 0', color: 'var(--yellow)' }}>⚠ {s.warning}</p> : null}
           {s.skillMd ? (<>

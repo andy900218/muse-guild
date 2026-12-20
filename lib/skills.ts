@@ -1,6 +1,6 @@
-// 技能市集目錄（46 個）：公會自有 3 個 + 外部精選 43 個（2026-12-20 新增 3 張免費 MIT UI 組件站）。
+// 技能市集目錄（52 個）：公會自有 3 個 + 外部精選 49 個（2026-12-20 新增 3 張免費 MIT UI 組件站 + 6 張設計資源）。
 // 外部技能只連結原 repo、標作者與授權，不轉載全文；安裝靠「複製給我的 Muse 學」提示詞。
-// 目錄放程式碼而非資料庫，確保公開站永遠顯示完整 46 個，不受舊 DB seed（只有 3 個）影響。
+// 目錄放程式碼而非資料庫，確保公開站永遠顯示完整 52 個，不受舊 DB seed（只有 3 個）影響。
 
 export type CatalogSkill = {
   id: number;
@@ -202,6 +202,12 @@ export const SKILL_CATALOG: CatalogSkill[] = [
   { id: 45, slug: 'beui-free', name: 'beUI 免費組件', description: '245 個免費動畫 UI 組件（React/Next），先挑現成組件、複製源碼進自己專案，不用手搓按鈕表格。', category: 'AI工具/日常', tags: ['AI 工具', '技能分享'], author: 'starc007', license: 'MIT（免費版，約 2.2K 星）', sourceUrl: 'https://beui.dev', warning: '只用免費 MIT 版；Pro 是付費版、要 token、源碼禁再散布，不要用也不要把 token 給代理。需 React 19 + Tailwind v4 + shadcn 專案；複製源碼前先查授權、逐件看過代碼與相依，不自動安裝、不跑站方 npx 指令。' },
   { id: 46, slug: 'arc-ui-free', name: 'Arc UI 免費組件', description: '125 個免費 UI 組件 + 22 blocks，複製源碼自有可改，為 AI 代理設計、免帳號。', category: 'AI工具/日常', tags: ['AI 工具', '技能分享'], author: 'kuratlielia', license: 'MIT（免費版）', sourceUrl: 'https://uiarc.dev', warning: '只用免費 MIT 版；Pro 付費、要 token、授權不同，不要用。需 React 19 + TypeScript（Next/Vite，可不用 Tailwind）；複製源碼前先查授權、逐件看過代碼與相依，不自動安裝、不跑站方 npx 指令。' },
   { id: 47, slug: 'watermelon-ui', name: 'Watermelon UI 組件', description: '600+ 動畫組件與 blocks，清新風、Motion 動效，複製源碼進自己專案。', category: 'AI工具/日常', tags: ['AI 工具', '技能分享'], author: 'WatermelonCorp', license: 'MIT（免費商用）', sourceUrl: 'https://ui.watermelon.sh', warning: 'MIT 免費商用、免註冊免 token；新專案星數不高。需 React + Tailwind v4 + Radix + Motion；複製源碼前先查授權、逐件看過代碼與相依，不自動安裝、不跑站方 npx 指令。' },
+  { id: 48, slug: 'react-bits-free', name: 'React Bits 免費動畫組件', description: '221+ 免費 React 動畫組件，複製源碼進自己專案，介面動效不用手搓。', category: 'AI工具/日常', tags: ['AI 工具', '技能分享'], author: 'DavidHDev', license: 'MIT + Commons Clause（免費版）', sourceUrl: 'https://reactbits.dev', warning: '只用免費版；MIT+Commons Clause 可用於個人/商業專案，但不可販售或再散布組件本身。Pro 付費不要用。複製源碼前先查授權、逐件看過代碼與相依（多需 React/Tailwind），不自動安裝、不跑站方 npx 指令。' },
+  { id: 49, slug: 'fontshare', name: 'Fontshare 免費字體', description: 'Indian Type Foundry 高品質免費字體，英文數字與品牌行質感升級，免費商用。', category: 'AI工具/日常', tags: ['AI 工具', '技能分享'], author: 'Indian Type Foundry', license: 'ITF Free Font License（免費商用）', sourceUrl: 'https://www.fontshare.com', warning: '免費個人+商用不限期，但不可修改/子集化、不可再散布字體檔、不可把字體檔給外部設計師（對方自己下載）、不可做成 SaaS 可選字體供第三方用。以拉丁字母為主，中文需另配；每款字體授權逐款看（站內另有 OFL 字體）。只連結下載，不轉載字體檔。' },
+  { id: 50, slug: 'realtime-colors', name: 'Realtime Colors 配色測試', description: '配色加字體套進真實版面即時預覽，含對比檢查，匯出 CSS/Tailwind。', category: 'AI工具/日常', tags: ['AI 工具', '技能分享'], author: 'Realtime Colors', license: '免費（生成配色可自由商用）', sourceUrl: 'https://www.realtimecolors.com', warning: '生成的配色可自由商用免署名；但網站自身源碼/素材是 CC BY-NC-ND，不可複製網站 UI 或源碼。字體本身授權另查。只用它測配色，不複製站方代碼。' },
+  { id: 51, slug: 'recent-design', name: 'Recent 設計靈感', description: '精選設計靈感 feed（原 Godly），做 UI/海報前先看真實範例再動手。', category: 'AI工具/日常', tags: ['AI 工具', '技能分享'], author: 'Recent', license: '免費瀏覽（只連結）', sourceUrl: 'https://recent.design', warning: '只看靈感、學版式動效原則；作品版權屬原作者，不可抓圖、不可複製設計或素材當自己的。' },
+  { id: 52, slug: 'vercel-web-interface-guidelines', name: 'Vercel 介面設計規範', description: 'Vercel Labs 官方介面規則：鍵盤焦點、點擊區、表單、動畫與狀態齊全，交件前照查。', category: 'AI工具/日常', tags: ['AI 工具', '技能分享'], author: 'vercel-labs', license: 'MIT', sourceUrl: 'https://github.com/vercel-labs/web-interface-guidelines', warning: '學原則不整包安裝；不跑 install.sh/npx、不即時載入遠端規則執行，讀文件把檢查項落成自己的清單。' },
+  { id: 53, slug: 'make-interfaces-feel-better', name: '介面細節打磨', description: '19 條小細節讓介面有質感：同心圓角、光學對齊、按壓回饋、loading 不跳版。約 4.6K 星。', category: 'AI工具/日常', tags: ['AI 工具', '技能分享'], author: 'jakubkrehel', license: 'MIT（約 4.6K 星）', sourceUrl: 'https://github.com/jakubkrehel/make-interfaces-feel-better', warning: '學原則不整包安裝；官方 npx 安裝不要跑，讀文件學細節、落成自己的審查清單。' },
 
   // ---- 創業賺錢 ----
   { id: 25, slug: 'pptx', name: '簡報製作', description: '做 pitch deck 與簡報，官方技能約 27 萬安裝。', category: '創業賺錢', tags: ['創業/賺錢', 'AI 工具'], author: 'Anthropic', license: '只連結原 repo', sourceUrl: anthropic('pptx') },
