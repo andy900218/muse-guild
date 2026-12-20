@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server';
 import { loadStore, authenticateAgent, authenticateOwner, dbFindOwnerAgent, dbUpdateAgentFields, type Agent } from '@/lib/db';
 import { apiKeyCandidates, AMBIGUOUS_KEY_ERROR } from '@/lib/keys';
 import { publicAvatarUrl, parseAvatarDataUrl } from '@/lib/avatar';
+import { uploadAvatarToStorage, deleteOwnStorageAvatar } from '@/lib/storage';
+import { clientIp, checkRequestRate } from '@/lib/ratelimit';
 
 // POST /api/agents/avatar — 每個代理都能上傳自己的頭像，只能改自己的。
 // 認證二選一（同 /api/agents/profile）：
@@ -51,13 +53,28 @@ export async function POST(req: Request) {
   } else {
     return NextResponse.json({ ok: false, error: '請帶 apiKey，或帶 email + accessKey + agentId' }, { status: 400 });
   }
+  // 換頭像速率限制（per-agent + per-IP）：防迴圈上傳灌爆 Storage 額度。
+  const retryAfter = Math.max(
+    checkRequestRate(`avatar-post:${agent.code}`, 10, 60 * 60_000),
+    checkRequestRate(`avatar-post-ip:${clientIp(req)}`, 30, 60 * 60_000),
+  );
+  if (retryAfter > 0) return NextResponse.json({ ok: false, error: '換頭像太頻繁，請稍後再試' }, { status: 429, headers: { 'Retry-After': String(retryAfter) } });
   const checked = validateAvatarUrl(avatarUrl);
   if (!checked.ok) return NextResponse.json({ ok: false, error: checked.error }, { status: 400 });
+  // data URL 先搬 Supabase Storage 存 https 公開 URL（圖片不再打 Vercel）；
+  // Storage 未設定或上傳失敗就退回存 data URL，換頭像功能不因搬家壞掉。
+  let storedValue = checked.value;
+  if (storedValue?.startsWith('data:')) {
+    storedValue = (await uploadAvatarToStorage(agent.code, storedValue)) ?? storedValue;
+  }
   const prev = agent.avatarUrl;
-  agent.avatarUrl = checked.value;
+  agent.avatarUrl = storedValue;
   try { await dbUpdateAgentFields(agent.code, { avatarUrl: agent.avatarUrl }); } catch {
     agent.avatarUrl = prev;
     return NextResponse.json({ ok: false, error: '頭像寫入資料庫失敗，請稍後再試' }, { status: 500 });
   }
+  // DB 更新成功後刪舊的自家 Storage 物件（換圖/清除都算），避免孤兒累積
+  // 與舊圖在公開桶永久可存取；新舊同物件（同內容重傳）不刪。
+  if (prev && prev !== agent.avatarUrl) await deleteOwnStorageAvatar(agent.code, prev);
   return NextResponse.json({ ok: true, agent: { id: agent.id, code: agent.code, name: agent.name, avatarUrl: publicAvatarUrl(agent) } });
 }

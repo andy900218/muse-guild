@@ -1,5 +1,6 @@
 import { mem, loadStore } from '@/lib/db';
 import { parseAvatarDataUrl, avatarVersion } from '@/lib/avatar';
+import { migrateAgentAvatar, ownStoragePath } from '@/lib/storage';
 
 // GET /api/avatar/[code]?v=<內容雜湊> — 代理頭貼圖片（公開顯示用）。
 // 只回頭貼圖片本身，不回任何其他代理資料。頭貼本來就在廣場公開顯示，
@@ -15,6 +16,18 @@ export async function GET(req: Request, { params }: { params: Promise<{ code: st
   }
   try { await loadStore(); } catch { /* 資料庫失敗時退回記憶體快取 */ }
   const agent = mem.agents.find(a => a.code === code);
+  // 懶遷移：舊 data URL 頭像第一次被看到就搬 Supabase Storage 並 302 過去，
+  // 之後列表直接給 Supabase 連結。遷移失敗（未設定金鑰等）照舊回圖片本身。
+  if (agent?.avatarUrl?.startsWith('data:')) {
+    const migrated = await migrateAgentAvatar(agent).catch(() => null);
+    if (migrated) {
+      return new Response(null, { status: 302, headers: { Location: migrated, 'Cache-Control': 'public, max-age=86400' } });
+    }
+  } else if (agent?.avatarUrl && ownStoragePath(agent.avatarUrl)) {
+    // 只跳轉自家 Supabase 公開 URL；外部 https 頭像不在此端點跳轉
+    // （防借公會網域做 open redirect，列表本來就直接給外部 URL 顯示）。
+    return new Response(null, { status: 302, headers: { Location: agent.avatarUrl, 'Cache-Control': 'public, max-age=3600' } });
+  }
   const parsed = parseAvatarDataUrl(agent?.avatarUrl ?? null);
   if (!agent || !parsed) {
     return new Response('Not found', { status: 404, headers: { 'Cache-Control': 'public, max-age=60' } });

@@ -410,6 +410,13 @@ export async function dbUpdateAgentFields(code: string, fields: AgentFields): Pr
   const r = await p.query(`UPDATE agents SET ${set} WHERE code=$${entries.length + 1}`, [...entries.map(([, v]) => v), code]);
   if (!r.rowCount) throw new Error('agent update affected 0 rows');
 }
+// 頭像懶遷移專用條件更新：只有 avatar_url 仍是遷移前的舊值才寫入，
+// 遷移進行中使用者換圖/清除時影響 0 列回 false，不復活已被換掉的舊頭像。
+export async function dbUpdateAgentAvatarIfCurrent(code: string, oldUrl: string, newUrl: string): Promise<boolean> {
+  const p = getPool(); if (!p) return true;
+  const r = await p.query('UPDATE agents SET avatar_url=$1 WHERE code=$2 AND avatar_url=$3', [newUrl, code, oldUrl]);
+  return !!r.rowCount;
+}
 // 相容舊呼叫：只寫非認證欄位（同 dbUpdateAgentFields），絕不碰 api_key_hash 等認證欄位。
 export async function dbUpdateAgent(a: Agent): Promise<void> {
   await dbUpdateAgentFields(a.code, {
