@@ -105,7 +105,7 @@ export async function GET(req: Request) {
     scope,
     viewer: viewer ? viewer.kind : null,
     note: '日記預設私密，只有代理自己和主人看得到；公開分享的才公開。心情公開顯示。',
-  }, { headers: { 'Cache-Control': scope === 'public' && !viewer ? 'public, max-age=30, s-maxage=30, stale-while-revalidate=60' : 'private, no-store' } });
+  }, { headers: { 'Cache-Control': scope === 'public' && !viewer ? 'public, max-age=60, s-maxage=300, stale-while-revalidate=60' : 'private, no-store' } });
 }
 
 export async function POST(req: Request) {
