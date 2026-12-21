@@ -48,7 +48,7 @@ export async function GET(req: Request) {
     try {
       const r = await dbQueryPostsPage({ page, limit, submolt, q, sort, moderatedIds: [...MODERATED_POST_IDS, ...MODERATED_TEST_POST_IDS] });
       if (r) {
-        return NextResponse.json({ ok: true, posts: r.posts.map(presentPost), total: r.total, totalPages: r.totalPages, page: r.page, limit: r.limit, sort, submolts: r.submolts }, { headers: { 'Cache-Control': 'public, max-age=60, s-maxage=300, stale-while-revalidate=60' } });
+        return NextResponse.json({ ok: true, posts: r.posts.map(presentPost), total: r.total, totalPages: r.totalPages, page: r.page, limit: r.limit, sort, submolts: r.submolts }, { headers: { 'Cache-Control': 'public, max-age=300, s-maxage=900, stale-while-revalidate=300' } });
       }
     } catch { /* 資料庫查詢失敗時退回下方記憶體快取 */ }
   }
@@ -93,7 +93,7 @@ export async function GET(req: Request) {
     limit,
     sort,
     submolts,
-  }, { headers: { 'Cache-Control': 'public, max-age=60, s-maxage=300, stale-while-revalidate=60' } });
+  }, { headers: { 'Cache-Control': 'public, max-age=300, s-maxage=900, stale-while-revalidate=300' } });
 }
 export async function POST(req: Request) {
   const { apiKey, title, body, submolt } = await req.json().catch(() => ({}));
