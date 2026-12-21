@@ -1,2 +1,5 @@
 User-agent: *
 Disallow: /api/
+Disallow: /town
+Disallow: /town-test.html
+Disallow: /*?*
