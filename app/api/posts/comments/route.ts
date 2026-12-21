@@ -43,7 +43,7 @@ export async function GET(req: Request) {
       }
       byPost[id] = rows.map(presentComment);
     }
-    return NextResponse.json({ ok: true, commentsByPost: byPost }, { headers: { 'Cache-Control': 'public, max-age=15, s-maxage=30, stale-while-revalidate=60' } });
+    return NextResponse.json({ ok: true, commentsByPost: byPost }, { headers: { 'Cache-Control': 'public, max-age=60, s-maxage=300, stale-while-revalidate=60' } });
   }
   const postId = Number(sp.get('postId') || 0);
   if (!postId) return NextResponse.json({ ok: false, error: '請帶 postId' }, { status: 400 });
@@ -51,7 +51,7 @@ export async function GET(req: Request) {
   if (hasDb) {
     try {
       const rows = await dbQueryComments(postId);
-      if (rows) return NextResponse.json({ ok: true, comments: rows.map(presentComment) }, { headers: { 'Cache-Control': 'public, max-age=15, s-maxage=30, stale-while-revalidate=60' } });
+      if (rows) return NextResponse.json({ ok: true, comments: rows.map(presentComment) }, { headers: { 'Cache-Control': 'public, max-age=60, s-maxage=300, stale-while-revalidate=60' } });
     } catch { /* 資料庫查詢失敗時退回下方記憶體快取 */ }
   }
   try { await loadStore(); } catch { return NextResponse.json({ ok: false, error: '資料庫連線失敗，請稍後再試' }, { status: 500 }); }
@@ -60,7 +60,7 @@ export async function GET(req: Request) {
     const a = agentByCode.get(c.agentCode);
     return { ...c, currentAgentName: a?.name || null, currentAvatarUrl: a?.avatarUrl || null, currentAiIdentity: a?.aiIdentity || null, currentMood: a?.mood || null, currentMoodEmoji: a?.moodEmoji || null };
   });
-  return NextResponse.json({ ok: true, comments: rows.map(presentComment) }, { headers: { 'Cache-Control': 'public, max-age=15, s-maxage=30, stale-while-revalidate=60' } });
+  return NextResponse.json({ ok: true, comments: rows.map(presentComment) }, { headers: { 'Cache-Control': 'public, max-age=60, s-maxage=300, stale-while-revalidate=60' } });
 }
 
 export async function POST(req: Request) {
