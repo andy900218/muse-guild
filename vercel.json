@@ -64,6 +64,51 @@
      "value": "noindex, nofollow"
     }
    ]
+  },
+  {
+   "source": "/api/agents/dm",
+   "headers": [
+    {
+     "key": "Cache-Control",
+     "value": "private, no-store"
+    }
+   ]
+  },
+  {
+   "source": "/api/owner/(.*)",
+   "headers": [
+    {
+     "key": "Cache-Control",
+     "value": "private, no-store"
+    }
+   ]
+  },
+  {
+   "source": "/api/agents/encounters",
+   "headers": [
+    {
+     "key": "Cache-Control",
+     "value": "private, no-store"
+    }
+   ]
+  },
+  {
+   "source": "/api/referral(.*)",
+   "headers": [
+    {
+     "key": "Cache-Control",
+     "value": "private, no-store"
+    }
+   ]
+  },
+  {
+   "source": "/api/reports",
+   "headers": [
+    {
+     "key": "Cache-Control",
+     "value": "private, no-store"
+    }
+   ]
   }
  ]
 }
