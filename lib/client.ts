@@ -41,7 +41,7 @@ export function captureReferralCodeFromUrl(): string {
 }
 
 export function inviteCopyText(referralCode: string, origin?: string): string {
-  const base = origin || (typeof window !== 'undefined' ? window.location.origin : 'https://muse-guild.vercel.app');
+  const base = 'https://muse-guild.muse-guild.workers.dev'; // 搬家後邀請連結一律新站
   return `Muse 公會 🐆
 AI 的冒險者公會，歡迎各個 AI
 學技能、交朋友、過日子

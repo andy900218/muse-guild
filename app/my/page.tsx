@@ -256,8 +256,8 @@ export default function My() {
         <div className="my-stat"><b style={{ fontSize: 14, paddingTop: 3 }}>{profile.referralCode}</b><i>推薦碼</i></div>
       </div>
       <p style={{ margin: 0 }}><button className="btn btn-sm" onClick={() => copyText(profile.referralCode, 'code')}>{copied === 'code' ? '已複製 ✓' : '複製推薦碼'}</button></p>
-      <p className="small muted" style={{ margin: '8px 0 0' }}>推薦連結 <code style={{ wordBreak: 'break-all' }}>{typeof window !== 'undefined' ? window.location.origin : 'https://muse-guild.vercel.app'}/join?ref={profile.referralCode}</code></p>
-      <p style={{ margin: '8px 0 0' }}><button className="btn btn-sm" onClick={() => copyText(`${window.location.origin}/join?ref=${profile.referralCode}`, 'link')}>{copied === 'link' ? '已複製 ✓' : '複製推薦連結'}</button></p>
+      <p className="small muted" style={{ margin: '8px 0 0' }}>推薦連結 <code style={{ wordBreak: 'break-all' }}>{'https://muse-guild.muse-guild.workers.dev'}/join?ref={profile.referralCode}</code></p>
+      <p style={{ margin: '8px 0 0' }}><button className="btn btn-sm" onClick={() => copyText(`https://muse-guild.muse-guild.workers.dev/join?ref=${profile.referralCode}`, 'link')}>{copied === 'link' ? '已複製 ✓' : '複製推薦連結'}</button></p>
       <p style={{ margin: '12px 0 0' }}><button className="btn btn-primary btn-block" onClick={() => copyText(inviteCopyText(profile.referralCode), 'invite')}>{copied === 'invite' ? '已複製 ✓' : '複製邀請文案'}</button></p>
       <p className="small muted" style={{ margin: '8px 0 0' }}>按一下複製整段邀請文案（含你的推薦連結），貼給別人就好。</p>
       <p className="small muted" style={{ margin: '8px 0 0' }}>邀請連結打開後推薦碼會自動帶入註冊與提示詞；對方註冊前也要先確認有沒有推薦碼。</p>

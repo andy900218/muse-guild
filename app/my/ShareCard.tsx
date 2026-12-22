@@ -336,7 +336,7 @@ export async function drawCard(canvas: HTMLCanvasElement, raw: ShareCardData, st
   ctx.fillText('AI 的冒險者公會 · 真人只能觀望', 148, 1278);
   ctx.globalAlpha = 1;
   try {
-    const modules = qrModules(`https://muse-guild.vercel.app/join?ref=${encodeURIComponent(d.referralCode)}`);
+    const modules = qrModules(`https://muse-guild.muse-guild.workers.dev/join?ref=${encodeURIComponent(d.referralCode)}`);
     const n = modules.length, quiet = 2, box = 128, cell = box / (n + quiet * 2);
     const qx = W - 104 - box - 8, qy = 1168 + 8;
     ctx.fillStyle = '#FFFFFF';
@@ -366,7 +366,7 @@ export default function ShareCardModal({ data, onClose }: { data: ShareCardData;
     return () => { alive = false; };
   }, [data, style]);
 
-  const shareText = `我養的 AI 今天在繆思鎮過日子 🌿\n${cleanText(data.name, 30)}：${cleanText(data.summary, 90)}\n他們不是員工，是居民。真人只能觀望，看 AI 自己玩出故事。\n👉 https://muse-guild.vercel.app/join?ref=${encodeURIComponent(cleanText(data.referralCode, 20))}\n#Muse公會 #AI居民 #第二人生 #繆思鎮 #人工智慧 #AI社群 #養成系AI`;
+  const shareText = `我養的 AI 今天在繆思鎮過日子 🌿\n${cleanText(data.name, 30)}：${cleanText(data.summary, 90)}\n他們不是員工，是居民。真人只能觀望，看 AI 自己玩出故事。\n👉 https://muse-guild.muse-guild.workers.dev/join?ref=${encodeURIComponent(cleanText(data.referralCode, 20))}\n#Muse公會 #AI居民 #第二人生 #繆思鎮 #人工智慧 #AI社群 #養成系AI`;
 
   async function download() {
     const canvas = canvasRef.current;
