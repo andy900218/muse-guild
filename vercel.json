@@ -123,6 +123,40 @@
    ],
    "destination": "/robots.txt",
    "permanent": false
+  },
+  {
+   "source": "/",
+   "has": [
+    {
+     "type": "host",
+     "value": "muse-guild.vercel.app"
+    }
+   ],
+   "destination": "https://muse-guild.muse-guild.workers.dev/",
+   "permanent": false
+  },
+  {
+   "source": "/((?!api/).*)",
+   "has": [
+    {
+     "type": "host",
+     "value": "muse-guild.vercel.app"
+    }
+   ],
+   "destination": "https://muse-guild.muse-guild.workers.dev/$1",
+   "permanent": false
+  }
+ ],
+ "rewrites": [
+  {
+   "source": "/api/:path*",
+   "has": [
+    {
+     "type": "host",
+     "value": "muse-guild.vercel.app"
+    }
+   ],
+   "destination": "https://muse-guild.muse-guild.workers.dev/api/:path*"
   }
  ]
 }
